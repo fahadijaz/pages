@@ -57,6 +57,14 @@ main { flex: 1; overflow-y: auto; position: relative; -webkit-overflow-scrolling
 .row .icon { width: 52px; min-width: 52px; }
 .row .fav[aria-pressed="true"] { color: var(--fav); }
 #empty { text-align: center; padding: 12vh 24px; }
+.banner { margin-top: 8px; padding: 8px 10px; border-radius: 14px; background: #15303a; flex-wrap: wrap; }
+.banner .bText { flex: 1 1 200px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner button { min-height: 44px; padding: 6px 14px; }
+.artist .by { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.plRow { display: flex; gap: 8px; align-items: center; }
+.plRow button:first-child { flex: 1; text-align: left; }
+.plRow button { min-height: 56px; }
+input[type=text] { min-height: 48px; padding: 6px 12px; border-radius: 10px; border: 2px solid var(--line); background: #0b0f14; flex: 1; min-width: 140px; }
 
 footer { flex: none; border-top: 1px solid var(--line); background: var(--card); padding: 0 14px calc(10px + env(safe-area-inset-bottom)); }
 #seek { width: 100%; height: 36px; margin: 0; accent-color: var(--accent); display: block; }

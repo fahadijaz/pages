@@ -1,6 +1,6 @@
 // Pure helpers for the library view: searching, sorting, play order, formatting. No page access.
 
-export const SORTS = { added: "Recently added", title: "Title", artist: "Artist", album: "Album", plays: "Most played" };
+export const SORTS = { added: "Recently added", played: "Recently played", title: "Title", artist: "Artist", album: "Album", plays: "Most played" };
 
 // Letters that do not split into a base letter plus an accent, so "oyne" still finds "Øyne".
 const PLAIN = { "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "đ": "d", "ð": "d", "ł": "l", "þ": "th", "ı": "i" };
@@ -11,28 +11,44 @@ export function songKey(artist, title) {
   return fold(artist).replace(/[^a-z0-9À-￿]+/g, " ").trim() + "|" + fold(title).replace(/[^a-z0-9À-￿]+/g, " ").trim();
 }
 
+/** True when the song is by this artist (also as one of several credited artists). */
+export function byArtist(song, artist) {
+  const want = fold(artist).trim();
+  if (!want) return true;
+  if (fold(song.artist).trim() === want) return true;
+  return fold(song.artist).split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bx\b|\band\b|\bvs\.?)\s*/).some((p) => p.trim() === want);
+}
+
 /**
  * Filter and order songs for display.
- * @param {object[]} all     Every song.
- * @param {string} query     Search text; every word must appear in title, artist or album.
- * @param {string} sort      A key of SORTS.
- * @param {boolean} favOnly  Show favourites only.
- * @param {string} language  Show only songs whose first language is this; "?" = unknown; "" = all.
+ * @param {object[]} all  Every song.
+ * @param {{query?:string, sort?:string, favOnly?:boolean, language?:string, artist?:string, playlist?:string[]}} o
+ *   query: every word must appear in title, artist, album or language. sort: a key of SORTS.
+ *   language: first language must match; "?" = unknown. artist: songs by this artist.
+ *   playlist: song ids; shows those songs in that order (sort is ignored).
  */
-export function view(all, query, sort, favOnly, language = "") {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  let list = all.filter((s) => {
-    if (favOnly && !s.fav) return false;
-    if (language && !(language === "?" ? !(s.langs || []).length : (s.langs || [])[0] === language)) return false;
+export function view(all, o = {}) {
+  const words = fold(o.query).split(/\s+/).filter(Boolean);
+  const keep = (s) => {
+    if (o.favOnly && !s.fav) return false;
+    if (o.language && !(o.language === "?" ? !(s.langs || []).length : (s.langs || [])[0] === o.language)) return false;
+    if (o.artist && !byArtist(s, o.artist)) return false;
     if (!words.length) return true;
     const hay = fold(s.title + " " + s.artist + " " + s.album + " " + (s.langs || []).join(" "));
     return words.every((w) => hay.includes(w));
-  });
+  };
+  if (o.playlist) {
+    const byId = new Map(all.map((s) => [s.id, s]));
+    return o.playlist.map((id) => byId.get(id)).filter((s) => s && keep(s));
+  }
+  let list = all.filter(keep);
   const text = (k) => (a, b) => fold(a[k]).localeCompare(fold(b[k])) || fold(a.title).localeCompare(fold(b.title));
+  const sort = o.sort || "added";
   if (sort === "title") list.sort(text("title"));
   else if (sort === "artist") list.sort(text("artist"));
   else if (sort === "album") list.sort(text("album"));
   else if (sort === "plays") list = list.filter((s) => s.plays > 0).sort((a, b) => b.plays - a.plays);
+  else if (sort === "played") list = list.filter((s) => s.lastPlayed > 0).sort((a, b) => b.lastPlayed - a.lastPlayed);
   else list.sort((a, b) => b.added - a.added);
   return list;
 }
@@ -114,3 +130,28 @@ export function applyDesktopData(songs, data) {
   }
   return out;
 }
+
+/**
+ * An extended M3U playlist for songs.
+ * @param {object[]} songs  With title, artist, duration and file (the file name, or a path relative to the library folder).
+ */
+export function m3u(songs) {
+  const lines = ["#EXTM3U"];
+  for (const s of songs) {
+    lines.push(`#EXTINF:${Math.round(s.duration || 0) || -1},${s.artist ? s.artist + " - " : ""}${s.title}`);
+    lines.push((s.file || s.title).replace(/\\/g, "/"));
+  }
+  return lines.join("\n") + "\n";
+}
+
+/** Playlist list helpers; playlists are {id, name, ids}. Each returns a new list. */
+export const playlists = {
+  create: (list, id, name) => [...list, { id, name: (name || "").trim() || "New playlist", ids: [] }],
+  rename: (list, id, name) => list.map((p) => (p.id === id && (name || "").trim() ? { ...p, name: name.trim() } : p)),
+  remove: (list, id) => list.filter((p) => p.id !== id),
+  /** Add songs at the end, skipping ones already in it. */
+  add: (list, id, songIds) => list.map((p) => (p.id === id ? { ...p, ids: [...p.ids, ...songIds.filter((s, i, a) => !p.ids.includes(s) && a.indexOf(s) === i)] } : p)),
+  take: (list, id, songId) => list.map((p) => (p.id === id ? { ...p, ids: p.ids.filter((s) => s !== songId) } : p)),
+  /** Drop ids of songs that no longer exist. */
+  prune: (list, known) => list.map((p) => ({ ...p, ids: p.ids.filter((s) => known.has(s)) })),
+};

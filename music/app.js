@@ -1,7 +1,9 @@
-// The music player page: library list, adding songs, playback.
+// The music player page: library list, adding songs, playlists, playback.
+// Two sources: the browser's own storage (default), or this PC's music folder when the page
+// is served by the desktop app's local server (it answers "api/info").
 import { songs as songStore, covers, audio as audioStore, settings, space, protect } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
-import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData } from "./library.js";
+import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
@@ -21,23 +23,77 @@ const ICON = {
   heart: "M12 21l-1.5-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.5 11.2z",
   heartOff: "M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.5 11.2L12 21l1.5-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6l-.1.1-.1-.1C7.1 14.2 4 11.4 4 8.5 4 6.5 5.5 5 7.5 5c1.5 0 3 1 3.6 2.4h1.9C13.5 6 15 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.9-3.1 5.7-7.9 10.1z",
   more: "M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z",
+  lists: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2A3 3 0 1018 22a3 3 0 002-2.8V13h3v-2z",
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
 
 const state = {
-  all: [],                  // every song
-  shown: [],                // songs in the list now
-  byId: new Map(),
+  all: [], shown: [], byId: new Map(),
   query: "", sort: "added", favOnly: false, language: "",
+  artist: "",               // showing one artist
+  playlistId: "",           // showing one playlist
+  lists: [],                // playlists {id, name, ids}
   shuffle: false, repeat: "off", nameOrder: "title-artist",
-  current: null,            // id playing (or paused)
-  order: [],                // ids in play order (the list as it was when playback started)
-  upNext: [],               // ids chosen with "Play next"
-  played: new Set(),        // for shuffle
-  url: null,                // object URL of the playing song
+  current: null, order: [], upNext: [], played: new Set(),
+  url: null,                // object URL of the playing song (browser storage only)
   menuFor: null,
 };
-const coverUrls = new Map();  // id -> object URL (small cache)
+const coverUrls = new Map();
+
+// ---------- library sources ----------
+const local = {
+  name: "browser",
+  list: () => songStore.all(),
+  async audioUrl(song) {
+    const blob = await audioStore.get(song.id);
+    return blob ? { url: URL.createObjectURL(blob), owned: true } : null;
+  },
+  async coverUrl(song) {
+    if (!song.hasCover) return null;
+    if (coverUrls.has(song.id)) return coverUrls.get(song.id);
+    const blob = await covers.get(song.id);
+    if (!blob) return null;
+    if (coverUrls.size >= COVER_CACHE) { const [old, url] = coverUrls.entries().next().value; URL.revokeObjectURL(url); coverUrls.delete(old); }
+    const url = URL.createObjectURL(blob);
+    coverUrls.set(song.id, url);
+    return url;
+  },
+  async change(song, change) {
+    if ("fav" in change) song.fav = change.fav;
+    if (change.played) { song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now(); }
+    if ("lang" in change) { if (change.lang) song.lang = change.lang; else delete song.lang; }
+    await songStore.put(song);
+  },
+  async remove(song) { await Promise.all([audioStore.remove(song.id), covers.remove(song.id), songStore.remove(song.id)]); },
+};
+const desktop = {
+  name: "desktop", folder: "",
+  async list() {
+    const r = await fetch("api/songs", { cache: "no-store" });
+    if (!r.ok) throw new Error("the PC answered " + r.status);
+    return r.json();
+  },
+  async audioUrl(song) { return { url: "api/audio/" + encodeURIComponent(song.id), owned: false }; },
+  async coverUrl(song) { return song.noCover ? null : "api/cover/" + encodeURIComponent(song.id); },
+  async change(song, change) {
+    const r = await fetch("api/song/" + encodeURIComponent(song.id), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+    if (!r.ok) throw new Error("not saved");
+    Object.assign(song, await r.json());
+  },
+  async remove() { throw new Error("Songs on the PC are removed with the desktop app."); },
+};
+let source = local;
+// Keys in the settings store; the PC's library keeps its own playlists and last position.
+const KEY = { lists: "playlists", last: "last" };
+async function findDesktop() {
+  if (location.protocol === "file:") return null;
+  try {
+    const r = await fetch("api/info", { cache: "no-store" });
+    if (!r.ok) return null;
+    const info = await r.json();
+    return info && info.mode === "desktop" ? info : null;
+  } catch (e) { return null; }
+}
 
 // ---------- small helpers ----------
 let toastTimer = 0;
@@ -45,30 +101,24 @@ function toast(text) {
   $("toast").textContent = text; $("toast").classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3000);
 }
-function newId() {
-  return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-}
-async function coverUrl(song) {
-  if (!song.hasCover) return null;
-  if (coverUrls.has(song.id)) return coverUrls.get(song.id);
-  const blob = await covers.get(song.id);
-  if (!blob) return null;
-  if (coverUrls.size >= COVER_CACHE) { const [old, url] = coverUrls.entries().next().value; URL.revokeObjectURL(url); coverUrls.delete(old); }
-  const url = URL.createObjectURL(blob);
-  coverUrls.set(song.id, url);
-  return url;
-}
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const initials = (song) => (song.artist || song.title || "?").trim().slice(0, 2).toUpperCase();
+const currentList = () => state.lists.find((p) => p.id === state.playlistId) || null;
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function change(song, ch) {
+  try { await source.change(song, ch); return true; } catch (e) { toast("Could not save: " + e.message); return false; }
+}
 
-// ---------- library list (only the visible rows exist) ----------
-const scroller = $("scroller"), rowsBox = $("rows");
-let drawPending = false;
-/** Work out every song's languages: the one set by hand, else from the song, else from the artist's other songs. */
+// ---------- languages ----------
 function assignLanguages() {
-  const profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang })));
-  for (const s of state.all) {
-    const r = classify(s.artist, s.title, s.lang, profile);
-    s.langs = r.languages; s.langSource = r.source;
+  if (source === local) {           // the PC works languages out itself (it also has the CSV's language column)
+    const profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang })));
+    for (const s of state.all) { const r = classify(s.artist, s.title, s.lang, profile); s.langs = r.languages; s.langSource = r.source; }
   }
   const sel = $("langFilter"), counts = languageCounts(state.all);
   sel.replaceChildren(new Option("All languages", ""));
@@ -77,14 +127,32 @@ function assignLanguages() {
   sel.value = state.language;
   sel.classList.toggle("hide", counts.length < 2);
 }
+
+// ---------- library list (only the visible rows exist) ----------
+const scroller = $("scroller"), rowsBox = $("rows");
+let drawPending = false;
 function refresh(recount = true) {
   if (recount) assignLanguages();
-  state.shown = view(state.all, state.query, state.sort, state.favOnly, state.language);
+  const pl = currentList();
+  if (state.playlistId && !pl) state.playlistId = "";
+  state.shown = view(state.all, { query: state.query, sort: state.sort, favOnly: state.favOnly, language: state.language,
+                                  artist: state.artist, playlist: pl ? pl.ids : null });
   rowsBox.style.height = state.shown.length * ROW + "px";
   $("empty").classList.toggle("hide", state.all.length > 0);
   rowsBox.classList.toggle("hide", state.all.length === 0);
+  showBanner(pl);
   draw(true);
   updateCount();
+}
+function showBanner(pl) {
+  const on = !!(state.artist || pl);
+  $("banner").classList.toggle("hide", !on);
+  if (!on) return;
+  $("bTitle").textContent = pl ? "Playlist: " + pl.name : state.artist;
+  const n = state.shown.length;
+  $("bInfo").textContent = `${n} song${n === 1 ? "" : "s"}` + (pl ? "" : " in your library");
+  $("bMore").classList.toggle("hide", !pl);
+  $("bPlay").disabled = $("bShuffle").disabled = !n;
 }
 function draw(force) {
   drawPending = false;
@@ -104,16 +172,23 @@ function rowFor(song, i) {
   row.dataset.id = song.id;
   const cover = document.createElement("div");
   cover.className = "cover"; cover.textContent = initials(song);
-  if (song.hasCover) coverUrl(song).then((url) => { if (url && cover.isConnected) { const img = new Image(); img.src = url; img.alt = ""; cover.replaceChildren(img); } });
+  source.coverUrl(song).then((url) => {
+    if (!url || !cover.isConnected) return;
+    const img = new Image(); img.alt = "";
+    img.onload = () => { if (cover.isConnected) cover.replaceChildren(img); };
+    img.onerror = () => { song.noCover = true; };
+    img.src = url;
+  });
   const text = document.createElement("div"); text.className = "text";
   const title = document.createElement("div"); title.className = "title"; title.textContent = song.title;
   const artist = document.createElement("div"); artist.className = "artist";
-  artist.textContent = [song.artist, song.album].filter(Boolean).join(" · ") || "Unknown artist";
+  if (song.artist) { const by = document.createElement("span"); by.className = "by"; by.dataset.act = "artist"; by.textContent = song.artist; artist.append(by); }
+  else artist.append("Unknown artist");
+  if (song.album) artist.append(" · " + song.album);
   text.append(title, artist);
-  const chips = [];
-  (song.langs || []).slice(0, 2).forEach((lang, n) => {
+  const chips = (song.langs || []).slice(0, 2).map((lang, n) => {
     const chip = document.createElement("span"); chip.className = "chip" + (n ? " second" : ""); chip.textContent = lang; chip.style.color = colorFor(lang);
-    chips.push(chip);
+    return chip;
   });
   const dur = document.createElement("div"); dur.className = "dur"; dur.textContent = song.duration ? clock(song.duration) : "";
   const fav = document.createElement("button");
@@ -129,22 +204,99 @@ window.addEventListener("resize", () => draw(true));
 rowsBox.addEventListener("click", (e) => {
   const row = e.target.closest(".row"); if (!row) return;
   const song = state.byId.get(row.dataset.id); if (!song) return;
-  const act = e.target.closest("button")?.dataset.act;
+  const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "fav") toggleFav(song);
   else if (act === "more") openSongMenu(song);
+  else if (act === "artist") showArtist(song.artist);
   else startFrom(song.id);
 });
 async function updateCount() {
   const n = state.all.length, shown = state.shown.length;
-  const { used, quota } = await space();
   const part = n === shown ? `${n} song${n === 1 ? "" : "s"}` : `${shown} of ${n} songs`;
+  if (source === desktop) { $("count").textContent = part + " · on this PC"; return; }
+  const { used, quota } = await space();
   $("count").textContent = part + (used ? ` · ${size(used)} used` + (quota ? ` of ${size(quota)}` : "") : "");
 }
 
+// ---------- artist and playlist views ----------
+function showArtist(artist) {
+  state.artist = artist; state.playlistId = ""; scroller.scrollTop = 0; refresh(false);
+}
+function showPlaylist(id) {
+  state.playlistId = id; state.artist = ""; scroller.scrollTop = 0; refresh(false);
+}
+$("bClose").onclick = () => { state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false); };
+$("bPlay").onclick = () => { if (state.shown.length) { if (state.shuffle) toggleShuffle(); startFrom(state.shown[0].id); } };
+$("bShuffle").onclick = () => {
+  if (!state.shown.length) return;
+  if (!state.shuffle) toggleShuffle();
+  startFrom(state.shown[Math.floor(Math.random() * state.shown.length)].id);
+};
+$("bMore").onclick = () => { const pl = currentList(); if (pl) openPlaylistMenu(pl); };
+
+// ---------- playlists ----------
+async function saveLists(list) { state.lists = list; await settings.set(KEY.lists, list); }
+function renderLists() {
+  const box = $("plList"); box.replaceChildren();
+  if (!state.lists.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No playlists yet. Name one below."; box.append(p); }
+  for (const pl of state.lists) {
+    const row = document.createElement("div"); row.className = "plRow";
+    const open = document.createElement("button"); open.textContent = `${pl.name}  ·  ${pl.ids.length}`;
+    open.onclick = () => { $("listsDialog").close(); showPlaylist(pl.id); };
+    const more = document.createElement("button"); more.className = "icon"; more.innerHTML = svg("more"); more.setAttribute("aria-label", "More for " + pl.name);
+    more.onclick = () => { $("listsDialog").close(); openPlaylistMenu(pl); };
+    row.append(open, more); box.append(row);
+  }
+}
+$("lists").onclick = () => { renderLists(); $("plName").value = ""; $("listsDialog").showModal(); };
+$("plClose").onclick = () => $("listsDialog").close();
+$("plCreate").onclick = async () => {
+  const name = $("plName").value.trim(); if (!name) { $("plName").focus(); return; }
+  await saveLists(playlists.create(state.lists, newId(), name)); $("plName").value = ""; renderLists();
+};
+function openPlaylistMenu(pl) {
+  state.menuList = pl.id;
+  $("pdTitle").textContent = pl.name; $("pdName").value = pl.name;
+  $("plDialog").showModal();
+}
+$("pdClose").onclick = () => $("plDialog").close();
+$("pdRename").onclick = async () => { await saveLists(playlists.rename(state.lists, state.menuList, $("pdName").value)); $("pdTitle").textContent = $("pdName").value.trim() || $("pdTitle").textContent; refresh(false); };
+$("pdDelete").onclick = async () => {
+  const pl = state.lists.find((p) => p.id === state.menuList); $("plDialog").close();
+  if (!pl || !confirm(`Delete the playlist "${pl.name}"? Its songs stay in the library.`)) return;
+  await saveLists(playlists.remove(state.lists, pl.id));
+  if (state.playlistId === pl.id) state.playlistId = "";
+  refresh(false); toast("Playlist deleted");
+};
+$("pdExport").onclick = () => {
+  const pl = state.lists.find((p) => p.id === state.menuList); if (!pl) return;
+  const songs = pl.ids.map((id) => state.byId.get(id)).filter(Boolean);
+  download(pl.name.replace(/[\\/:*?"<>|]+/g, " ").trim() + ".m3u8", m3u(songs), "audio/x-mpegurl");
+  toast("Saved. Put the file in the music folder next to the songs to use it in other players.");
+};
+function openAddTo(ids) {
+  state.addIds = ids;
+  $("atInfo").textContent = ids.length === 1 ? (state.byId.get(ids[0])?.title || "") : `${ids.length} songs`;
+  const box = $("atList"); box.replaceChildren();
+  for (const pl of state.lists) {
+    const b = document.createElement("button"); b.className = "big"; b.textContent = `${pl.name}  ·  ${pl.ids.length}`;
+    b.onclick = async () => { await saveLists(playlists.add(state.lists, pl.id, state.addIds)); $("addToDialog").close(); toast("Added to " + pl.name); refresh(false); };
+    box.append(b);
+  }
+  $("atName").value = "";
+  $("addToDialog").showModal();
+}
+$("atClose").onclick = () => $("addToDialog").close();
+$("atCreate").onclick = async () => {
+  const name = $("atName").value.trim(); if (!name) { $("atName").focus(); return; }
+  const id = newId();
+  await saveLists(playlists.add(playlists.create(state.lists, id, name), id, state.addIds));
+  $("addToDialog").close(); toast("Added to " + name); refresh(false);
+};
+
 // ---------- favourites and the song menu ----------
 async function toggleFav(song) {
-  song.fav = !song.fav;
-  await songStore.put(song);
+  if (!(await change(song, { fav: !song.fav }))) return;
   if (state.favOnly) refresh(false); else draw(true);
 }
 function openSongMenu(song) {
@@ -152,6 +304,9 @@ function openSongMenu(song) {
   $("sdTitle").textContent = song.title;
   $("sdInfo").textContent = [song.artist, song.album, song.year, song.genre, (song.langs || []).join(" / "), song.duration ? clock(song.duration) : "",
                              size(song.size), song.plays ? `played ${song.plays}×` : ""].filter(Boolean).join(" · ");
+  $("sdArtist").classList.toggle("hide", !song.artist || state.artist === song.artist);
+  $("sdTake").classList.toggle("hide", !currentList());
+  $("sdRemove").classList.toggle("hide", source !== local);
   $("songDialog").showModal();
 }
 $("sdClose").onclick = () => $("songDialog").close();
@@ -160,9 +315,16 @@ $("sdNext").onclick = () => {
   if (!state.current) { startFrom(id); return; }
   state.upNext.push(id); toast("Plays next");
 };
+$("sdAddTo").onclick = () => { const id = state.menuFor; $("songDialog").close(); openAddTo([id]); };
+$("sdArtist").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) showArtist(s.artist); };
+$("sdTake").onclick = async () => {
+  const pl = currentList(); $("songDialog").close(); if (!pl) return;
+  await saveLists(playlists.take(state.lists, pl.id, state.menuFor)); refresh(false); toast("Removed from " + pl.name);
+};
+
 // ---------- language set by hand ----------
-const LANG_SOURCE = { given: "set by you", script: "from the writing", "artist map": "known artist", words: "from words in the title",
-                      "artist profile": "from this artist's other songs", "": "not known" };
+const LANG_SOURCE = { given: "set by you", manual: "set by you", csv: "from the CSV", script: "from the writing", "artist map": "known artist",
+                      words: "from words in the title", "artist profile": "from this artist's other songs", "": "not known" };
 $("sdLang").onclick = () => {
   const song = state.byId.get(state.menuFor); $("songDialog").close();
   if (!song) return;
@@ -178,9 +340,8 @@ $("sdLang").onclick = () => {
 };
 async function setLanguage(song, lang) {
   $("langDialog").close();
-  if (lang) song.lang = lang; else delete song.lang;
-  await songStore.put(song);
-  refresh();                                   // other songs by the artist follow the correction
+  if (!(await change(song, { lang }))) return;
+  if (source === desktop) await reload(); else refresh();       // other songs by the artist follow the correction
   toast(lang ? `${song.title}: ${lang}` : "Language worked out automatically");
 }
 $("ldSet").onclick = () => { const v = $("ldOther").value.trim(); if (v) setLanguage(state.byId.get(state.menuFor), v[0].toUpperCase() + v.slice(1)); };
@@ -191,9 +352,10 @@ $("sdRemove").onclick = async () => {
   const id = state.menuFor, song = state.byId.get(id); $("songDialog").close();
   if (!song) return;
   if (state.current === id) stop();
-  await Promise.all([audioStore.remove(id), covers.remove(id), songStore.remove(id)]);
+  try { await source.remove(song); } catch (e) { toast(e.message); return; }
   state.all = state.all.filter((s) => s.id !== id); state.byId.delete(id);
   state.order = state.order.filter((x) => x !== id); state.upNext = state.upNext.filter((x) => x !== id);
+  await saveLists(playlists.prune(state.lists, new Set(state.byId.keys())));
   refresh(); toast("Removed: " + song.title);
 };
 
@@ -206,22 +368,22 @@ function startFrom(id) {
 }
 async function playSong(id, position = 0, autoplay = true) {
   const song = state.byId.get(id); if (!song) return;
-  const blob = await audioStore.get(id);
-  if (!blob) { toast("This song's file is missing. Add it again."); return; }
+  const got = await source.audioUrl(song);
+  if (!got) { toast("This song's file is missing. Add it again."); return; }
   if (state.url) URL.revokeObjectURL(state.url);
-  state.url = URL.createObjectURL(blob);
+  state.url = got.owned ? got.url : null;
   state.current = id; state.played.add(id);
-  player.src = state.url;
-  if (position > 0) player.currentTime = position;
+  player.src = got.url;
+  if (position > 0) {
+    const jump = () => { player.currentTime = position; };
+    if (player.readyState >= 1) jump(); else player.addEventListener("loadedmetadata", jump, { once: true });
+  }
   showNowPlaying(song);
   draw(true);
-  settings.set("last", { id, position });
+  settings.set(KEY.last, { id, position });
   if (autoplay) {
-    try {
-      await player.play();
-      song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now();
-      songStore.put(song);
-    } catch (e) { toast("Tap play to start"); }
+    try { await player.play(); change(song, { played: true }); }
+    catch (e) { toast("Tap play to start"); }
   }
 }
 function stop() {
@@ -249,11 +411,12 @@ function togglePlay() {
 async function showNowPlaying(song) {
   $("player").classList.remove("idle");
   $("npTitle").textContent = song.title; $("npArtist").textContent = song.artist || "Unknown artist";
-  const url = await coverUrl(song);
-  $("npCover").hidden = !url; if (url) $("npCover").src = url;
+  const url = await source.coverUrl(song);
+  $("npCover").hidden = true;
+  if (url) { $("npCover").onload = () => { $("npCover").hidden = false; }; $("npCover").onerror = () => { $("npCover").hidden = true; }; $("npCover").src = url; }
   if ("mediaSession" in navigator && window.MediaMetadata) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album,
-      artwork: url ? [{ src: url, sizes: `${THUMB}x${THUMB}`, type: "image/jpeg" }] : [] });
+      artwork: url ? [{ src: new URL(url, location.href).href, sizes: `${THUMB}x${THUMB}`, type: "image/jpeg" }] : [] });
   }
   document.title = song.title + (song.artist ? " · " + song.artist : "");
 }
@@ -267,23 +430,27 @@ function setModeIcons() {
   $("repeat").title = { off: "Repeat is off", all: "Repeating all", one: "Repeating this song" }[state.repeat];
   $("favOnly").innerHTML = svg(state.favOnly ? "heart" : "heartOff"); $("favOnly").setAttribute("aria-pressed", String(state.favOnly));
 }
+function toggleShuffle() {
+  state.shuffle = !state.shuffle; state.played = new Set(state.current ? [state.current] : []);
+  settings.set("shuffle", state.shuffle); setModeIcons();
+}
 let seeking = false, lastSaved = 0;
 player.addEventListener("timeupdate", () => {
   const d = player.duration || 0, t = player.currentTime || 0;
   if (!seeking) $("seek").value = d ? Math.round((t / d) * 1000) : 0;
   $("npTime").textContent = clock(t) + " / " + clock(d);
-  if (Date.now() - lastSaved > SAVE_POSITION_MS && state.current) { lastSaved = Date.now(); settings.set("last", { id: state.current, position: t }); }
+  if (Date.now() - lastSaved > SAVE_POSITION_MS && state.current) { lastSaved = Date.now(); settings.set(KEY.last, { id: state.current, position: t }); }
 });
 player.addEventListener("play", setPlayIcon);
 player.addEventListener("pause", setPlayIcon);
 player.addEventListener("ended", () => goNext(false));
-player.addEventListener("error", () => { if (state.current) { toast("This song cannot be played here"); goNext(false); } });
+player.addEventListener("error", () => { if (state.current && player.getAttribute("src")) { toast("This song cannot be played here"); goNext(false); } });
 $("seek").addEventListener("input", () => { seeking = true; });
 $("seek").addEventListener("change", () => { if (player.duration) player.currentTime = ($("seek").value / 1000) * player.duration; seeking = false; });
 $("play").onclick = togglePlay;
 $("next").onclick = () => goNext(true);
 $("prev").onclick = goPrevious;
-$("shuffle").onclick = () => { state.shuffle = !state.shuffle; state.played = new Set(state.current ? [state.current] : []); settings.set("shuffle", state.shuffle); setModeIcons(); toast(state.shuffle ? "Shuffle on" : "Shuffle off"); };
+$("shuffle").onclick = () => { toggleShuffle(); toast(state.shuffle ? "Shuffle on" : "Shuffle off"); };
 $("repeat").onclick = () => { state.repeat = { off: "all", all: "one", one: "off" }[state.repeat]; settings.set("repeat", state.repeat); setModeIcons(); toast($("repeat").title); };
 if ("mediaSession" in navigator) {
   const set = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (e) { /* not supported here */ } };
@@ -299,9 +466,10 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n" || e.key === "N") goNext(true);
   else if (e.key === "p" || e.key === "P") goPrevious();
   else if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+  else if (e.key === "Escape" && (state.artist || state.playlistId)) $("bClose").click();
 });
 
-// ---------- adding songs ----------
+// ---------- adding songs (browser storage) ----------
 function durationOf(blob) {
   return new Promise((resolve) => {
     const a = new Audio(), url = URL.createObjectURL(blob);
@@ -325,6 +493,7 @@ async function thumbnail(picture) {
 }
 let adding = false;
 async function addFiles(fileList) {
+  if (source !== local) { toast("Add songs on the PC with the desktop app"); return; }
   if (adding) { toast("Still adding the previous songs"); return; }
   const files = Array.from(fileList).filter((f) => AUDIO_EXT.test(f.name));
   if (!files.length) { $("addStatus").textContent = "No songs in what you chose."; return; }
@@ -373,7 +542,9 @@ $("pickFolder").onclick = () => $("inFolder").click();
 $("inFiles").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
 $("inFolder").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
 $("nameOrder").onchange = (e) => { state.nameOrder = e.target.value; settings.set("nameOrder", state.nameOrder); };
-// ---------- favourites, play counts and languages from the desktop app ----------
+$("rescan").onclick = async () => { $("addStatus").textContent = "Looking…"; const before = state.all.length; await reload(); $("addStatus").textContent = `${state.all.length} songs (${state.all.length - before >= 0 ? "+" : ""}${state.all.length - before}).`; };
+
+// ---------- favourites, play counts and languages from the desktop app's files ----------
 $("pickDesk").onclick = () => $("inDesk").click();
 $("inDesk").onchange = async (e) => {
   const total = { favs: 0, plays: 0, langs: 0 }; let read = 0;
@@ -389,14 +560,13 @@ $("inDesk").onchange = async (e) => {
                                     : "Those files could not be read.";
   refresh();
 };
-
 let dragDepth = 0;
-window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; document.body.classList.add("dropping"); } });
+window.addEventListener("dragenter", (e) => { if (source === local && e.dataTransfer?.types.includes("Files")) { dragDepth++; document.body.classList.add("dropping"); } });
 window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dropping"); } });
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove("dropping");
-  if (e.dataTransfer?.files.length) { if (!$("addDialog").open) openAdd(); addFiles(e.dataTransfer.files); }
+  if (e.dataTransfer?.files.length && source === local) { if (!$("addDialog").open) openAdd(); addFiles(e.dataTransfer.files); }
 });
 
 // ---------- search, sort, filter ----------
@@ -407,17 +577,35 @@ $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); s
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
 
 // ---------- start ----------
-async function start() {
-  for (const [key, label] of Object.entries(SORTS)) $("sort").add(new Option(label, key));
-  $("prev").innerHTML = svg("prev"); $("next").innerHTML = svg("next");
-  [state.sort, state.shuffle, state.repeat, state.nameOrder] = await Promise.all([
-    settings.get("sort", "added"), settings.get("shuffle", false), settings.get("repeat", "off"), settings.get("nameOrder", "title-artist")]);
-  $("sort").value = state.sort; $("nameOrder").value = state.nameOrder;
-  setModeIcons(); setPlayIcon();
-  state.all = await songStore.all();
+async function reload() {
+  try { state.all = await source.list(); }
+  catch (e) { toast("Could not read the library: " + e.message); return; }
   state.byId = new Map(state.all.map((s) => [s.id, s]));
   refresh();
-  const last = await settings.get("last", null);            // pick up where the last visit stopped (paused)
+}
+async function start() {
+  const info = await findDesktop();
+  if (info) {
+    source = desktop; desktop.folder = info.folder || "";
+    document.body.classList.add("desktop");
+    $("add").textContent = "Library"; $("addEmpty").textContent = "Look for new songs";
+    $("deskInfo").classList.remove("hide"); $("localAdd").classList.add("hide"); $("deskFolder").textContent = desktop.folder;
+    $("empty").querySelector("p").textContent = info.folderExists === false
+      ? "The music folder set in the desktop app does not exist yet: " + desktop.folder
+      : "No songs in " + desktop.folder + " yet. Download or import some with the desktop app.";
+    $("addEmpty").onclick = () => reload();
+    KEY.lists = "playlistsPc"; KEY.last = "lastPc";
+  }
+  for (const [key, label] of Object.entries(SORTS)) $("sort").add(new Option(label, key));
+  $("prev").innerHTML = svg("prev"); $("next").innerHTML = svg("next"); $("lists").innerHTML = svg("lists");
+  [state.sort, state.shuffle, state.repeat, state.nameOrder, state.lists] = await Promise.all([
+    settings.get("sort", "added"), settings.get("shuffle", false), settings.get("repeat", "off"),
+    settings.get("nameOrder", "title-artist"), settings.get(KEY.lists, [])]);
+  if (!SORTS[state.sort]) state.sort = "added";
+  $("sort").value = state.sort; $("nameOrder").value = state.nameOrder;
+  setModeIcons(); setPlayIcon();
+  await reload();
+  const last = await settings.get(KEY.last, null);
   if (last && state.byId.has(last.id)) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline use is optional */ });

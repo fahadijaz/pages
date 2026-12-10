@@ -1,15 +1,15 @@
 // Run: node music/dev/test_library.mjs
 import assert from "node:assert/strict";
-import { view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData } from "../library.js";
+import { view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists } from "../library.js";
 
 const S = (id, title, artist, extra = {}) => ({ id, title, artist, album: "", added: 0, plays: 0, fav: false, ...extra });
 const all = [S("1", "Blå Øyne", "Åse", { added: 3 }), S("2", "Firestone", "Kygo", { added: 5, fav: true, plays: 4 }), S("3", "Alone", "Alan Walker", { added: 1, plays: 9 })];
-assert.deepEqual(view(all, "", "added", false).map((s) => s.id), ["2", "1", "3"]);
-assert.deepEqual(view(all, "", "title", false).map((s) => s.id), ["3", "1", "2"]);
-assert.deepEqual(view(all, "bla oyne", "added", false).map((s) => s.id), ["1"]);          // accents ignored
-assert.deepEqual(view(all, "walker al", "added", false).map((s) => s.id), ["3"]);         // every word, any field
-assert.deepEqual(view(all, "", "added", true).map((s) => s.id), ["2"]);
-assert.deepEqual(view(all, "", "plays", false).map((s) => s.id), ["3", "2"]);
+assert.deepEqual(view(all, { query: "", sort: "added", favOnly: false }).map((s) => s.id), ["2", "1", "3"]);
+assert.deepEqual(view(all, { query: "", sort: "title", favOnly: false }).map((s) => s.id), ["3", "1", "2"]);
+assert.deepEqual(view(all, { query: "bla oyne", sort: "added", favOnly: false }).map((s) => s.id), ["1"]);          // accents ignored
+assert.deepEqual(view(all, { query: "walker al", sort: "added", favOnly: false }).map((s) => s.id), ["3"]);         // every word, any field
+assert.deepEqual(view(all, { query: "", sort: "added", favOnly: true }).map((s) => s.id), ["2"]);
+assert.deepEqual(view(all, { query: "", sort: "plays", favOnly: false }).map((s) => s.id), ["3", "2"]);
 assert.equal(songKey("KYGO", "Firestone!"), songKey("Kygo", "firestone"));
 
 const order = ["a", "b", "c"], opt = (o) => ({ shuffle: false, repeat: "off", manual: false, played: new Set(), ...o });
@@ -30,9 +30,9 @@ assert.equal(size(5 * 1048576), "5 MB");
 assert.equal(size(3.5 * 1073741824), "3.5 GB");
 
 const L = [S("1", "A", "X", { langs: ["Punjabi"] }), S("2", "B", "Y", { langs: ["Punjabi", "Hindi"] }), S("3", "C", "Z", { langs: [] }), S("4", "D", "W", { langs: ["Norwegian"] })];
-assert.deepEqual(view(L, "", "title", false, "Punjabi").map((s) => s.id), ["1", "2"]);
-assert.deepEqual(view(L, "", "title", false, "?").map((s) => s.id), ["3"]);
-assert.deepEqual(view(L, "norweg", "title", false).map((s) => s.id), ["4"]);              // search finds languages
+assert.deepEqual(view(L, { query: "", sort: "title", favOnly: false, language: "Punjabi" }).map((s) => s.id), ["1", "2"]);
+assert.deepEqual(view(L, { query: "", sort: "title", favOnly: false, language: "?" }).map((s) => s.id), ["3"]);
+assert.deepEqual(view(L, { query: "norweg", sort: "title", favOnly: false }).map((s) => s.id), ["4"]);              // search finds languages
 assert.deepEqual(languageCounts(L), [["Punjabi", 2], ["Norwegian", 1], ["?", 1]]);
 
 const lib = [S("1", "Firestone", "Kygo"), S("2", "Blå Øyne", "Åse", { plays: 9 }), S("3", "Other", "Nobody")];
@@ -42,4 +42,21 @@ assert.ok(lib[0].fav && lib[0].plays === 12 && lib[0].lastPlayed > 0 && lib[1].p
 r = applyDesktopData(lib, { language_overrides: { "åse|blå øyne": "Norwegian", "nobody|missing": "Urdu" } });
 assert.deepEqual([r.langs, lib[1].lang], [1, "Norwegian"]);
 assert.deepEqual(applyDesktopData(lib, null).changed, []);
+
+const P = [S("a", "One", "Kygo", { added: 1, lastPlayed: 50 }), S("b", "Two", "Kygo & Sia", { added: 2 }), S("c", "Three", "Alan Walker", { added: 3, lastPlayed: 90 })];
+assert.deepEqual(view(P, { sort: "played" }).map((s) => s.id), ["c", "a"]);
+assert.deepEqual(view(P, { artist: "kygo" }).map((s) => s.id), ["b", "a"]);
+assert.ok(byArtist(P[1], "Sia") && !byArtist(P[2], "Kygo"));
+assert.deepEqual(view(P, { playlist: ["c", "x", "a"], sort: "title" }).map((s) => s.id), ["c", "a"]);   // playlist order, missing ids dropped
+assert.deepEqual(view(P, { playlist: ["c", "a"], query: "one" }).map((s) => s.id), ["a"]);
+let pl = playlists.create([], "p1", "  Drive ");
+pl = playlists.add(pl, "p1", ["a", "b", "a"]); pl = playlists.add(pl, "p1", ["b", "c"]);
+assert.deepEqual(pl, [{ id: "p1", name: "Drive", ids: ["a", "b", "c"] }]);
+assert.deepEqual(playlists.take(pl, "p1", "b")[0].ids, ["a", "c"]);
+assert.equal(playlists.rename(pl, "p1", " ")[0].name, "Drive");
+assert.equal(playlists.rename(pl, "p1", "Road")[0].name, "Road");
+assert.deepEqual(playlists.prune(pl, new Set(["c"]))[0].ids, ["c"]);
+assert.deepEqual(playlists.remove(pl, "p1"), []);
+assert.equal(m3u([{ title: "Firestone", artist: "Kygo", duration: 271.4, file: "sub\\Firestone - Kygo.mp3" }, { title: "X", artist: "", file: "" }]),
+  "#EXTM3U\n#EXTINF:271,Kygo - Firestone\nsub/Firestone - Kygo.mp3\n#EXTINF:-1,X\nX\n");
 console.log("library: all checks passed");

@@ -19,8 +19,14 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 - **Play**: tap a song; the list as shown becomes the play order. Shuffle, repeat (off, all, one), previous, next, seek. The heart marks favourites; the heart in the top bar shows only those. The ⋮ menu has *Play next* and *Remove from this browser*.
 - **Language**: each song gets a language chip, worked out automatically; the ⋮ menu has *Change language*, and the other songs by that artist follow a correction. The language box above the list shows one language only.
 - **Coming from the desktop app**: in *Add songs*, choose its `library_stats.json` and `app_state.json` to bring over favourites, play counts and the languages set by hand.
-- **Search** matches every word against title, artist, album and language. **Sort** by recently added, title, artist, album or most played.
+- **Artist view**: tap an artist's name (or *More by this artist* in ⋮) to see only their songs, with *Play* and *Shuffle*.
+- **Playlists**: the list button in the top bar. Create, open, play, rename, delete, and save as an M3U file. *Add to playlist* is in each song's ⋮ menu.
+- **Search** matches every word against title, artist, album and language. **Sort** by recently added, recently played, title, artist, album or most played.
 - The last song and position come back (paused) on the next visit.
+
+## On a PC with the desktop app
+
+The ShazamDownloader repository serves this same page from the PC (`python webserver.py`, a copy in `web/player/`). The page then notices the PC (it answers `api/info`) and shows the PC's music folder instead of the browser's own library, sharing favourites, play counts and languages with the desktop app. Keep the two copies the same.
 
 ## Limits
 
