@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Car browser test</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#10141a">
 <style>
   :root { --bg:#10141a; --card:#1b222c; --line:#2a3442; --txt:#e8edf2; --dim:#9aa7b5;
           --ok:#34d399; --bad:#f87171; --warn:#fbbf24; --accent:#2dd4bf; }
@@ -42,6 +44,11 @@
           background: #0b0f14; border-radius: 12px; padding: 12px; margin-top: 12px; }
   textarea { width: 100%; height: 300px; font: 15px/1.4 ui-monospace, Consolas, monospace; background: #0b0f14;
              color: var(--txt); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  input[type=text] { font: inherit; min-height: 60px; padding: 10px 14px; border-radius: 14px; border: 2px solid var(--line);
+                     background: #0b0f14; color: var(--txt); width: 100%; max-width: 520px; }
+  #touchPad { height: 120px; border: 2px dashed var(--line); border-radius: 14px; display: flex; align-items: center;
+              justify-content: center; color: var(--dim); margin: 8px 0; touch-action: none; }
+  ol { margin: 6px 0 6px 22px; padding: 0; }
   .hide { display: none; }
 </style>
 </head>
@@ -64,7 +71,8 @@
   <!-- ===== test view (in the car) ===== -->
   <div id="testView">
   <p class="dim">Work down the page, then scan the code at the bottom with your phone (or take a photo of it).
-     Every step is optional. No files or positions leave this screen; step 7 makes one request to github.com.</p>
+     Every step is optional. No files, positions or addresses leave this screen; step 7 makes one request to github.com
+     and step 8 only contacts devices on your own network.</p>
 
   <section>
     <h2>1 · What this browser can do</h2>
@@ -121,7 +129,9 @@
        <b>_browser_test.txt</b> in the folder you choose, renames it, then deletes it. Nothing else is touched.</p>
     <button id="writeTest">Run the write test</button>
     <button id="saveTest">Save a file (other way)</button>
+    <button id="bigTest">Store 64 MB inside the browser</button>
     <p class="res" id="writeRes"></p>
+    <p class="dim">The last button shows whether songs could be kept inside the browser itself. The data is removed again straight away.</p>
   </section>
 
   <section>
@@ -131,7 +141,15 @@
     <button id="geo">Location and speed</button>
     <button id="wake">Keep screen awake</button>
     <button id="motion">Motion sensors</button>
+    <button id="mic">Microphone</button>
+    <button id="noti">Notifications</button>
+    <button id="btDev">Look for Bluetooth devices</button>
+    <button id="usbDev">Look for USB devices</button>
+    <button id="pageFull">Whole page full screen</button>
     <p class="res" id="sensRes"></p>
+    <div id="touchPad">Put as many fingers here as you can</div>
+    <p class="dim">Bluetooth and USB matter for add-ons such as a diagnostics plug that reads speed, battery and consumption from the car.
+       If a list of devices opens, you can close it without choosing one.</p>
   </section>
 
   <section>
@@ -142,7 +160,51 @@
   </section>
 
   <section>
-    <h2>8 · Result</h2>
+    <h2>8 · Other devices on the same Wi-Fi</h2>
+    <p>Shows whether a page here could talk to your PC, phone or a home music server.</p>
+    <button id="lanScan">Try the usual router addresses</button>
+    <p class="res" id="lanRes"></p>
+    <p>If you know the address of a device that shows a web page (a PC, a router, a NAS), type it:</p>
+    <input type="text" id="lanAddr" placeholder="192.168.1.20:8000" inputmode="url" autocomplete="off" autocapitalize="off">
+    <div><button id="lanTest">Test this address</button><button id="lanOpen">Open it in a new tab</button></div>
+    <p class="res" id="lanRes2"></p>
+    <div class="q"><span>Did the on-screen keyboard appear for the box above?</span>
+      <button data-q="kb" data-v="1">Yes</button><button data-q="kb" data-v="0">No</button></div>
+    <div class="q"><span>"Open it in a new tab": did the device's page appear?</span>
+      <button data-q="lanNav" data-v="1">Yes</button><button data-q="lanNav" data-v="0">No</button></div>
+  </section>
+
+  <section>
+    <h2>9 · Apps, shortcuts and downloads</h2>
+    <button id="install" disabled>Install this page as an app</button>
+    <button id="popup">Open a new tab</button>
+    <p class="res" id="appRes">Install is offered only if the button above lights up.</p>
+    <div class="q"><span>Does the browser's own menu offer "Add to home screen", a shortcut or a bookmark?</span>
+      <button data-q="a2hs" data-v="1">Yes</button><button data-q="a2hs" data-v="0">No</button></div>
+    <div class="q"><span>After visiting once: with Wi-Fi off, does this page still open?</span>
+      <button data-q="offline" data-v="1">Yes</button><button data-q="offline" data-v="0">No</button></div>
+    <h3>Links that start other apps</h3>
+    <p class="dim">Each button tries to hand over to another app on the screen. Come back here afterwards. Do not change anything in the screens that open.</p>
+    <button id="appGeo">Maps</button>
+    <button id="appMarket">App store</button>
+    <button id="appSet">System settings</button>
+    <h3>App package download</h3>
+    <p class="dim">A web page cannot install an app package by itself. This button downloads an empty placeholder named
+       <b>browser_test_placeholder.apk</b> (not a real app) to show what the browser does with such a file. Delete it afterwards.</p>
+    <button id="apk">Download the placeholder</button>
+    <div class="q"><span>Did a download start or a "save" window appear?</span>
+      <button data-q="apkDl" data-v="1">Yes</button><button data-q="apkDl" data-v="0">No</button></div>
+    <div class="q"><span>Did the screen offer to install or open it?</span>
+      <button data-q="apkInst" data-v="1">Yes</button><button data-q="apkInst" data-v="0">No</button></div>
+    <h3>Address-bar check</h3>
+    <ol><li>Open a new tab and type <b>file:///storage/</b> in the address bar.</li>
+        <li>If that shows nothing, try <b>file:///sdcard/</b> and <b>file:///mnt/</b>.</li></ol>
+    <div class="q"><span>Did any of them show a list of folders?</span>
+      <button data-q="fileUrl" data-v="1">Yes</button><button data-q="fileUrl" data-v="0">No</button></div>
+  </section>
+
+  <section>
+    <h2>10 · Result</h2>
     <p>Scan with your phone camera and open the link, or take a photo of this whole box.</p>
     <div id="qrwrap"><canvas id="qr" width="10" height="10"></canvas></div>
     <p class="dim" id="summary"></p>
@@ -175,6 +237,7 @@ var TESTS = [
   ["asy", "Engine", "Modern JavaScript", function () { return window.MODERN ? "1" : "0"; }],
   ["wasm", "Engine", "WebAssembly", function () { return t(function () { return typeof WebAssembly === "object"; }); }],
   ["grid", "Engine", "Modern layout", function () { return t(function () { return CSS.supports("display", "grid"); }); }],
+  ["inst", "Engine", "Install as app", function () { return t(function () { return "onbeforeinstallprompt" in window; }); }],
   ["sec", "Engine", "Secure page", function () { return t(function () { return window.isSecureContext; }); }],
 
   ["ls", "Storage", "Settings", function () { return t(function () { localStorage.setItem("_t", "1"); localStorage.removeItem("_t"); return true; }); }],
@@ -233,10 +296,16 @@ var TESTS = [
   ["clip", "Device", "Clipboard", function () { return t(function () { return nav.clipboard && nav.clipboard.writeText; }); }],
   ["shr", "Device", "Share", function () { return t(function () { return nav.share; }); }],
   ["noti", "Device", "Notifications", function () { return t(function () { return has(window, "Notification"); }); }],
+  ["nfc", "Device", "NFC", function () { return t(function () { return has(window, "NDEFReader"); }); }],
+  ["light", "Device", "Light sensor", function () { return t(function () { return has(window, "AmbientLightSensor"); }); }],
+  ["scr2", "Device", "Second screen in use", function () { return t(function () { return screen.isExtended; }); }],
+  ["scrs", "Device", "Screen list", function () { return t(function () { return has(window, "getScreenDetails"); }); }],
+  ["perm", "Device", "Permission list", function () { return t(function () { return nav.permissions && nav.permissions.query; }); }],
 
   ["ws", "Network", "Live connection", function () { return t(function () { return has(window, "WebSocket"); }); }],
   ["rtc", "Network", "Device to device", function () { return t(function () { return has(window, "RTCPeerConnection"); }); }],
   ["bc", "Network", "Between tabs", function () { return t(function () { return has(window, "BroadcastChannel"); }); }],
+  ["wt", "Network", "WebTransport", function () { return t(function () { return has(window, "WebTransport"); }); }],
   ["on", "Network", "Online now", function () { return t(function () { return nav.onLine; }); }]
 ];
 /* Things that happened: [key, label]. Same rule: only add at the end. */
@@ -248,11 +317,22 @@ var EVENTS = [
   ["wDel", "Deleted it"], ["wSave", "Saved a file (other way)"], ["geoOk", "Got a position"],
   ["geoSpd", "Position includes speed"], ["wlOk", "Screen stays awake"], ["oriEv", "Tilt sensor sends data"],
   ["motEv", "Motion sensor sends data"], ["fsOk", "Full screen worked"], ["netOk", "Internet request worked"],
-  ["inst", "Can be installed as an app"], ["persOk", "Storage is protected"], ["voices", "Has voices"]
+  ["inst", "Can be installed as an app"], ["persOk", "Storage is protected"], ["voices", "Has voices"],
+  ["swOk", "Offline copy saved"], ["instDone", "Was installed as an app"], ["big", "Stored 64 MB in the browser"],
+  ["pageFs", "Whole page went full screen"], ["popup", "New tab opened"], ["widevine", "Protected streaming (Widevine)"],
+  ["bgTimer", "Keeps running when hidden"], ["ipSeen", "Own network address visible"],
+  ["lanGw", "Reached a router address"], ["lanDev", "Reached the typed address"], ["lanWs", "Live link to a local device allowed"],
+  ["appGeo", "Maps link left the browser"], ["appMarket", "App-store link left the browser"],
+  ["appSet", "Settings link left the browser"], ["btPick", "Bluetooth device list opened"],
+  ["usbPick", "USB device list opened"], ["micOk", "Microphone allowed"], ["notiOk", "Notifications allowed"],
+  ["geoHead", "Position includes direction"], ["geoAlt", "Position includes height"], ["batOk", "Battery value readable"],
+  ["bridge", "Extra car or system objects on the page"], ["touch2", "Several fingers at once"]
 ];
 var QUESTIONS = [["tone", "Heard the tone"], ["tts", "Heard speech"], ["usb", "Saw the USB stick"],
   ["play", "Plays and seeks"], ["auto", "Auto next"], ["vid", "Video picture"], ["bg", "Plays outside the browser"],
-  ["drive", "Plays while driving"]];
+  ["drive", "Plays while driving"], ["kb", "On-screen keyboard"], ["lanNav", "Local address opens in a tab"],
+  ["a2hs", "Menu has shortcut or bookmark"], ["offline", "Opens without internet"], ["apkDl", "Package download started"],
+  ["apkInst", "Offered to install the package"], ["fileUrl", "file:// address shows folders"]];
 var E = {}, A = {};
 
 function chips(pairs, values) {
@@ -268,26 +348,38 @@ function chips(pairs, values) {
   return "<div class='chips'>" + html + "</div>";
 }
 function chr(v) { return v === "1" || v === "0" || v === "m" ? v : "-"; }
-function b64e(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
-function b64d(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) { s += "="; } return decodeURIComponent(escape(atob(s))); }
+/* Values travel as key=value pairs joined by "~", using only characters that are safe in a link. */
+function packX(o) {
+  var out = [];
+  for (var k in o) { if (Object.prototype.hasOwnProperty.call(o, k) && o[k] !== "" && o[k] !== undefined && o[k] !== null) {
+    out.push(k + "=" + String(o[k]).replace(/[^A-Za-z0-9\-.()+,;:@\/?*!$' ]/g, ".").replace(/ /g, "_")); } }
+  return out.join("~");
+}
+function unpackX(s) {
+  var o = {}, parts = (s || "").split("~");
+  for (var i = 0; i < parts.length; i++) { var at = parts[i].indexOf("="); if (at > 0) { o[parts[i].slice(0, at)] = parts[i].slice(at + 1).replace(/_/g, " "); } }
+  return o;
+}
 function encode() {
   var a = "", b = "", c = "", i;
   for (i = 0; i < TESTS.length; i++) { a += chr(V[TESTS[i][0]]); }
   for (i = 0; i < EVENTS.length; i++) { b += chr(E[EVENTS[i][0]]); }
   for (i = 0; i < QUESTIONS.length; i++) { c += chr(A[QUESTIONS[i][0]]); }
-  return "2." + a + "." + b + "." + c + "." + b64e(JSON.stringify(X));
+  return "3." + a + "." + b + "." + c + "." + packX(X);
 }
 function decode(r) {
   var p = r.split("."), out = { V: {}, E: {}, A: {}, X: {} }, i;
+  try { r = decodeURIComponent(r); p = r.split("."); } catch (e) {}
+  p[4] = p.slice(4).join(".");          // the values part may contain dots itself
   for (i = 0; i < TESTS.length; i++) { out.V[TESTS[i][0]] = (p[1] || "").charAt(i) || "-"; }
   for (i = 0; i < EVENTS.length; i++) { out.E[EVENTS[i][0]] = (p[2] || "").charAt(i) || "-"; }
   for (i = 0; i < QUESTIONS.length; i++) { out.A[QUESTIONS[i][0]] = (p[3] || "").charAt(i) || "-"; }
-  try { out.X = JSON.parse(b64d(p[4] || "")); } catch (e) { out.X = { error: "extras unreadable" }; }
+  out.X = unpackX(p[4]);
   return out;
 }
 function drawQR(text) {
   try {
-    var q = makeQR(text), n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(560, innerWidth - 90) / n));
+    var q = makeQR(text), n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(720, innerWidth - 90, innerHeight - 60) / n));
     var c = $("qr"); c.width = c.height = n * px;
     var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
     for (var r = 0; r < n; r++) { for (var k = 0; k < n; k++) { if (q.isDark(r, k)) { g.fillRect(k * px, r * px, px, px); } } }
@@ -311,11 +403,10 @@ function note(k, v) { X[k] = v; render(); }
 
 function runAuto() {
   for (var i = 0; i < TESTS.length; i++) { try { V[TESTS[i][0]] = TESTS[i][3](); } catch (e) { V[TESTS[i][0]] = "0"; } }
-  X.ua = nav.userAgent;
+  X.ua = nav.userAgent.replace(/^Mozilla\/5\.0 /, "").replace(" (KHTML, like Gecko)", "");
   X.scr = screen.width + "x" + screen.height + "@" + (window.devicePixelRatio || 1);
   X.win = innerWidth + "x" + innerHeight;
   X.tp = nav.maxTouchPoints || 0; X.cpu = nav.hardwareConcurrency || 0; X.mem = nav.deviceMemory || 0;
-  X.lang = nav.language || "";
   try { if (nav.connection) { X.conn = (nav.connection.effectiveType || "") + "/" + (nav.connection.downlink || ""); } } catch (e) {}
   try {   // does this browser remember things between visits (and after the car sleeps)?
     var n = parseInt(localStorage.getItem("carTestVisits") || "0", 10) + 1;
@@ -323,7 +414,7 @@ function runAuto() {
     if (!localStorage.getItem("carTestFirst")) { localStorage.setItem("carTestFirst", new Date().toISOString().slice(0, 16)); }
     X.visits = n; X.first = localStorage.getItem("carTestFirst");
   } catch (e) { X.visits = -1; }
-  $("ua").textContent = X.ua + " · screen " + X.scr + " · window " + X.win + " · visit " + X.visits +
+  $("ua").textContent = nav.userAgent + " · screen " + X.scr + " · window " + X.win + " · visit " + X.visits +
                         (X.first ? " (first " + X.first + ")" : "");
   window.addEventListener("beforeinstallprompt", function () { ev("inst", 1); });
   try { if (window.speechSynthesis) {
@@ -475,6 +566,8 @@ $("geo").onclick = function () {
   try {
     nav.geolocation.getCurrentPosition(function (p) {
       E.geoOk = "1"; E.geoSpd = p.coords.speed !== null && p.coords.speed !== undefined ? "1" : "0";
+      E.geoHead = p.coords.heading !== null && p.coords.heading !== undefined && !isNaN(p.coords.heading) ? "1" : "0";
+      E.geoAlt = p.coords.altitude !== null && p.coords.altitude !== undefined ? "1" : "0";
       X.geoAcc = Math.round(p.coords.accuracy || 0);       // accuracy only: the position itself is not stored
       $("sensRes").textContent = "Position found, accurate to " + X.geoAcc + " m" + (E.geoSpd === "1" ? ", with speed." : ", no speed value."); render();
     }, function (e) { ev("geoOk", 0); note("errG", e.code); $("sensRes").textContent = "No position (" + (e.message || e.code) + ")."; },
@@ -528,6 +621,180 @@ $("net").onclick = function () {
     }, function (e) { ev("netOk", 0); $("benchRes").textContent = "Blocked or offline (" + e.name + ")."; });
   } catch (e) { ev("netOk", 0); $("benchRes").textContent = "This browser cannot make the request."; }
 };
+
+/* ---- more sensors and permissions ---- */
+function said(id, text, cls) { $(id).textContent = text; $(id).className = "res " + (cls || ""); }
+$("mic").onclick = function () {
+  try { nav.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+      var tr = st.getTracks(); for (var i = 0; i < tr.length; i++) { tr[i].stop(); }
+      ev("micOk", 1); said("sensRes", "Microphone works.", "ok");
+    }, function (e) { ev("micOk", 0); note("errMic", e.name); said("sensRes", "No microphone (" + e.name + ").", "bad"); }); }
+  catch (e) { ev("micOk", 0); said("sensRes", "This browser has no microphone access.", "bad"); }
+};
+$("noti").onclick = function () {
+  try { var p = Notification.requestPermission(function (r) { ev("notiOk", r === "granted"); });
+    if (p && p.then) { p.then(function (r) { ev("notiOk", r === "granted"); said("sensRes", "Notifications: " + r + "."); }); } }
+  catch (e) { ev("notiOk", 0); said("sensRes", "This browser has no notifications.", "bad"); }
+};
+$("btDev").onclick = function () {
+  try { nav.bluetooth.requestDevice({ acceptAllDevices: true }).then(function (d) {
+      ev("btPick", 1); note("btName", String(d && d.name || "unnamed").slice(0, 24)); said("sensRes", "Bluetooth device chosen: " + X.btName, "ok");
+    }, function (e) { ev("btPick", e.name === "NotFoundError"); note("errBt", e.name);
+      said("sensRes", e.name === "NotFoundError" ? "Bluetooth list opened (nothing chosen)." : "Bluetooth not available (" + e.name + ").", e.name === "NotFoundError" ? "ok" : "bad"); }); }
+  catch (e) { ev("btPick", 0); said("sensRes", "This browser cannot use Bluetooth devices.", "bad"); }
+};
+$("usbDev").onclick = function () {
+  try { nav.usb.requestDevice({ filters: [] }).then(function (d) {
+      ev("usbPick", 1); note("usbName", String(d && d.productName || "unnamed").slice(0, 24)); said("sensRes", "USB device chosen: " + X.usbName, "ok");
+    }, function (e) { ev("usbPick", e.name === "NotFoundError"); note("errUsb", e.name);
+      said("sensRes", e.name === "NotFoundError" ? "USB list opened (nothing chosen)." : "USB devices not available (" + e.name + ").", e.name === "NotFoundError" ? "ok" : "bad"); }); }
+  catch (e) { ev("usbPick", 0); said("sensRes", "This browser cannot use USB devices.", "bad"); }
+};
+$("pageFull").onclick = function () {
+  try { var el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen, p = f.call(el);
+    if (p && p.then) { p.then(function () { ev("pageFs", 1); }, function () { ev("pageFs", 0); }); } else { ev("pageFs", 1); } }
+  catch (e) { ev("pageFs", 0); said("sensRes", "Full screen is not available.", "bad"); }
+};
+(function () {
+  var pad = $("touchPad"), most = 0;
+  function seen(e) { var n = e.touches ? e.touches.length : 1; if (n > most) { most = n; X.fingers = most; E.touch2 = most > 1 ? "1" : "0";
+    pad.textContent = most + " finger(s) at once"; render(); } if (e.preventDefault) { e.preventDefault(); } }
+  pad.addEventListener("touchstart", seen, false); pad.addEventListener("touchmove", seen, false);
+})();
+
+/* ---- 5b. store a lot inside the browser ---- */
+$("bigTest").onclick = function () {
+  if (!window.MODERN || V.opfs !== "1") { ev("big", 0); said("writeRes", "This browser has no private file store.", "bad"); return; }
+  said("writeRes", "Writing 64 MB…");
+  window.MODERN.bigTest(64).then(function (ms) { X.bigMs = ms; ev("big", 1); said("writeRes", "Stored and removed 64 MB in " + ms + " ms.", "ok"); },
+    function (e) { ev("big", 0); note("errBig", e.name); said("writeRes", "Could not store 64 MB (" + e.name + ").", "bad"); });
+};
+
+/* ---- 8. local network ---- */
+var myIp = "";
+function probe(addr, ms) {            // resolves to "r" reached, "b" blocked or refused at once, "t" no answer
+  return new Promise(function (done) {
+    var t0 = Date.now(), ctl = window.AbortController ? new AbortController() : null, over = false;
+    var timer = setTimeout(function () { over = true; if (ctl) { ctl.abort(); } done("t"); }, ms || 3500);
+    try {
+      fetch("http://" + addr + "/", { mode: "no-cors", cache: "no-store", signal: ctl ? ctl.signal : undefined }).then(
+        function () { if (!over) { clearTimeout(timer); done("r"); } },
+        function () { if (!over) { clearTimeout(timer); done(Date.now() - t0 < 400 ? "b" : "x"); } });
+    } catch (e) { clearTimeout(timer); done("b"); }
+  });
+}
+function findIp() {
+  return new Promise(function (done) {
+    var found = "";
+    try {
+      var pc = new RTCPeerConnection({ iceServers: [] });
+      pc.createDataChannel("x");
+      pc.onicecandidate = function (e) {
+        if (!e.candidate) { try { pc.close(); } catch (er) {} done(found); return; }
+        var m4 = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/.exec(e.candidate.candidate);
+        if (m4 && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(m4[1])) { found = m4[1]; }
+        else if (/\.local/.test(e.candidate.candidate) && !found) { found = "hidden"; }
+      };
+      pc.createOffer().then(function (o) { return pc.setLocalDescription(o); });
+      setTimeout(function () { done(found); }, 2500);
+    } catch (e) { done(""); }
+  });
+}
+$("lanScan").onclick = function () {
+  said("lanRes", "Looking…");
+  findIp().then(function (ip) {
+    myIp = ip && ip !== "hidden" ? ip : "";
+    E.ipSeen = myIp ? "1" : "0"; X.ipKind = myIp ? myIp.split(".").slice(0, 2).join(".") : (ip || "none");   // first half only
+    var list = ["192.168.0.1", "192.168.1.1", "192.168.1.254", "192.168.43.1", "172.20.10.1", "10.0.0.1"];
+    if (myIp) { var own = myIp.split(".").slice(0, 3).join(".") + ".1"; if (list.indexOf(own) < 0) { list.unshift(own); } }
+    var out = [], left = list.length;
+    for (var i = 0; i < list.length; i++) { (function (k) { probe(list[k]).then(function (r) { out[k] = r; if (--left === 0) { finish(); } }); })(i); }
+    function finish() {
+      var hit = []; for (var k = 0; k < list.length; k++) { if (out[k] === "r") { hit.push(list[k]); } }
+      X.lan = out.join(""); E.lanGw = hit.length ? "1" : "0";
+      said("lanRes", hit.length ? "Reached: " + hit.join(", ") + ". Pages here can talk to devices on this Wi-Fi."
+        : out.join("").indexOf("b") >= 0 ? "The browser refused at once: it does not let this page talk to local devices."
+        : "No router answered at the usual addresses.", hit.length ? "ok" : "warn");
+      render();
+    }
+  });
+};
+function typedAddr() { return $("lanAddr").value.replace(/^\s*https?:\/\//i, "").replace(/\/.*$/, "").replace(/\s/g, ""); }
+$("lanTest").onclick = function () {
+  var a = typedAddr(); if (!a) { said("lanRes2", "Type an address first.", "warn"); return; }
+  said("lanRes2", "Trying " + a + "…");
+  probe(a, 5000).then(function (r) {
+    X.lanTyped = r; E.lanDev = r === "r" ? "1" : "0";
+    try { var ws = new WebSocket("ws://" + a + "/"); E.lanWs = "1"; ws.onerror = function () {}; setTimeout(function () { try { ws.close(); } catch (e) {} }, 1500); }
+    catch (e) { E.lanWs = "0"; }
+    said("lanRes2", r === "r" ? "Reached " + a + "." : r === "t" ? "No answer from " + a + "." : "Refused or blocked (" + r + ").", r === "r" ? "ok" : "warn");
+    render();
+  });
+};
+$("lanOpen").onclick = function () {
+  var a = typedAddr(); if (!a) { said("lanRes2", "Type an address first.", "warn"); return; }
+  try { window.open("http://" + a + "/", "_blank"); } catch (e) { said("lanRes2", "Could not open a tab.", "bad"); }
+};
+
+/* ---- 9. apps, shortcuts, downloads ---- */
+var installEvent = null;
+window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); installEvent = e; $("install").disabled = false;
+  said("appRes", "This browser can install pages as apps. Tap the button to try.", "ok"); });
+window.addEventListener("appinstalled", function () { ev("instDone", 1); said("appRes", "Installed. Look for it among the apps.", "ok"); });
+$("install").onclick = function () {
+  if (!installEvent) { return; }
+  installEvent.prompt();
+  if (installEvent.userChoice) { installEvent.userChoice.then(function (c) { note("instAns", c && c.outcome || ""); }); }
+};
+$("popup").onclick = function () {
+  try { var w = window.open("about:blank", "_blank"); ev("popup", !!w); if (w) { setTimeout(function () { try { w.close(); } catch (e) {} }, 1200); }
+    said("appRes", w ? "A new tab opened (it closes by itself)." : "New tabs are blocked."); }
+  catch (e) { ev("popup", 0); }
+};
+function appLink(id, key, url) {
+  $(id).onclick = function () {
+    var left = false;
+    function gone() { left = true; }
+    window.addEventListener("blur", gone); document.addEventListener("visibilitychange", gone);
+    try { location.href = url; } catch (e) {}
+    setTimeout(function () {
+      window.removeEventListener("blur", gone); document.removeEventListener("visibilitychange", gone);
+      ev(key, left); said("appRes", left ? "The browser handed over to another app." : "Nothing happened: the browser keeps this kind of link to itself.");
+    }, 2500);
+  };
+}
+appLink("appGeo", "appGeo", "geo:0,0?q=charging+station");
+appLink("appMarket", "appMarket", "market://details?id=com.android.chrome");
+appLink("appSet", "appSet", "intent:#Intent;action=android.settings.SETTINGS;end");
+$("apk").onclick = function () {
+  try {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["placeholder, not an app\n"], { type: "application/vnd.android.package-archive" }));
+    a.download = "browser_test_placeholder.apk"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    said("appRes", "Asked the browser to download the placeholder. Answer the two questions below.");
+  } catch (e) { said("appRes", "Download did not work.", "bad"); }
+};
+
+/* ---- things measured in the background ---- */
+(function () {
+  var last = Date.now(), worst = 0, wasHidden = false;
+  setInterval(function () {
+    var now = Date.now(), gap = now - last; last = now;
+    if (document.hidden) { wasHidden = true; if (gap > worst) { worst = gap; } }
+    else if (wasHidden) { wasHidden = false; if (gap > worst) { worst = gap; } X.gap = worst; E.bgTimer = worst < 3000 ? "1" : "0"; render(); }
+  }, 1000);
+  try {   // objects a car maker or the system may have added to the page
+    var names = [], re = /xpeng|xiaopeng|xmart|vehicle|carapi|android|bridge|native|jsb|hybrid|webview/i;
+    var keys = Object.getOwnPropertyNames(window);
+    for (var i = 0; i < keys.length; i++) { if (re.test(keys[i]) && !/^(on|webkit)/.test(keys[i])) { names.push(keys[i]); } }
+    X.wkeys = keys.length; if (names.length) { X.glob = names.slice(0, 8).join(","); } E.bridge = names.length ? "1" : "0";
+  } catch (e) {}
+  try { nav.getBattery().then(function (b) { X.bat = Math.round(b.level * 100) + (b.charging ? "c" : "d"); E.batOk = "1"; render(); }, function () { E.batOk = "0"; }); } catch (e) {}
+  try { nav.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]).then(function () { ev("widevine", 1); }, function () { ev("widevine", 0); }); } catch (e) {}
+  try { if (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+    nav.serviceWorker.register("sw.js").then(function () { ev("swOk", 1); }, function () { ev("swOk", 0); }); } } catch (e) {}
+})();
 
 /* ---- questions ---- */
 var qb = document.querySelectorAll("button[data-q]");
@@ -604,6 +871,18 @@ window.MODERN = (function () {
       try { await dir.removeEntry(last); set("wDel", true); steps.push("delete ✓"); }
       catch (e) { set("wDel", false); steps.push("delete ✗ (please remove " + last + " by hand)"); }
       return steps.join(" · ");
+    },
+    bigTest: async function (mb) {
+      const root = await navigator.storage.getDirectory(), name = "_big_test.bin", t0 = Date.now();
+      try {
+        const h = await root.getFileHandle(name, { create: true }), w = await h.createWritable();
+        const chunk = new Uint8Array(8 * 1048576);
+        for (let i = 0; i < mb / 8; i++) { chunk[0] = i; await w.write(chunk); }
+        await w.close();
+        const size = (await h.getFile()).size;
+        if (size !== mb * 1048576) { throw new DOMException("short write", "DataError"); }
+        return Date.now() - t0;
+      } finally { try { await root.removeEntry(name); } catch (e) {} }
     },
     saveFile: async function () {
       const h = await window.showSaveFilePicker({ suggestedName: "_browser_test.txt" });
