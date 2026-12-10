@@ -106,6 +106,8 @@
 
   <section>
     <h2>4 · Play</h2>
+    <p>No files opened in step 3? Use the built-in sounds: three 20-second test tracks made on this screen.</p>
+    <button id="builtin">Load built-in test tracks</button>
     <p id="now">Nothing loaded.</p>
     <video id="player" controls preload="metadata" playsinline></video>
     <div><button id="prev" disabled>◀ Previous</button><button id="next" disabled>Next ▶</button>
@@ -449,15 +451,17 @@ function runAuto() {
 }
 
 /* ---- 2. sound ---- */
-function toneUrl() {
-  var rate = 22050, n = rate * 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), i;
+function toneBlob(secs, hz) {
+  var rate = 22050, n = rate * secs, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), i;
   function str(o, s) { for (var j = 0; j < s.length; j++) { v.setUint8(o + j, s.charCodeAt(j)); } }
   str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);
   v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
   v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
-  for (i = 0; i < n; i++) { v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 440 * i / rate) * 9000 * Math.min(1, i / 2000, (n - i) / 2000), true); }
-  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  for (i = 0; i < n; i++) { v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * hz * i / rate) * 9000 * Math.min(1, i / 2000, (n - i) / 2000) *
+                                    (0.6 + 0.4 * Math.sin(2 * Math.PI * 2 * i / rate)), true); }
+  return new Blob([buf], { type: "audio/wav" });
 }
+function toneUrl() { return URL.createObjectURL(toneBlob(2, 440)); }
 $("beep").onclick = function () {
   try {
     var a = new Audio(toneUrl()), p = a.play();
@@ -508,6 +512,15 @@ function load(i, autoplay) {
       function (e) { $("now").textContent = "Could not open " + s.name + " (" + e.name + ")"; note("err", "open:" + e.name); });
   }
 }
+$("builtin").onclick = function () {
+  var tones = [330, 440, 554], list = [];
+  for (var i = 0; i < tones.length; i++) { var b = toneBlob(20, tones[i]); b.name = "Test track " + (i + 1) + ".wav"; list.push({ name: b.name, file: b }); }
+  songs = list; X.media = 3; X.builtin = 1;
+  var box = $("list"); box.innerHTML = "";
+  for (i = 0; i < songs.length; i++) { var d = document.createElement("div"); d.setAttribute("data-i", i); d.textContent = songs[i].name; box.appendChild(d); }
+  $("prev").disabled = $("next").disabled = false;
+  load(0, true); render();
+};
 $("next").onclick = function () { load(index + 1, true); };
 $("prev").onclick = function () { load(index - 1, true); };
 $("list").onclick = function (e) {
@@ -522,6 +535,8 @@ function fromInput(id, how) {
   };
 }
 fromInput("inDir", "B"); fromInput("inFiles", "C");
+$("inDir").onclick = function () { X.tapB = (X.tapB || 0) + 1; render(); };
+$("inFiles").onclick = function () { X.tapC = (X.tapC || 0) + 1; render(); };
 $("pickDir").onclick = function () {
   if (!window.MODERN || V.dir !== "1") { ev("pickA", 0); $("pickMsg").textContent = "A: this browser cannot do it."; $("pickMsg").className = "bad"; return; }
   $("pickMsg").textContent = "A: waiting…";
@@ -540,7 +555,7 @@ try {
 } catch (e) {}
 var hiddenPlaying = false;
 document.addEventListener("visibilitychange", function () {
-  if (document.hidden) { hiddenPlaying = !player.paused; }
+  if (document.hidden) { hiddenPlaying = E.played === "1" && !!player.currentSrc && !player.paused; }
   else if (hiddenPlaying) { ev("bgPlay", !player.paused); }
 });
 $("full").onclick = function () {
