@@ -25,7 +25,15 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
 header { flex: none; padding: 10px 14px 6px; border-bottom: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 10px; }
 .bar.sub { justify-content: space-between; margin-top: 6px; color: var(--dim); font-size: 16px; }
-.sort { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
+.filters { display: flex; align-items: center; gap: 8px; flex: none; }
+.filters select { max-width: 42vw; }
+.chip { flex: none; font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.chip.second { opacity: .55; }
+.chip.none { color: var(--dim); border-style: dashed; }
+details.desk { margin: 12px 0; border-top: 1px solid var(--line); padding-top: 10px; }
+details.desk summary { cursor: pointer; font-weight: 600; min-height: 40px; }
+#ldOther { flex: 1; min-width: 140px; min-height: 48px; padding: 6px 12px; border-radius: 10px; border: 2px solid var(--line); background: #0b0f14; }
+.actions { gap: 10px; }
 #count { min-width: 0; }
 .search { flex: 1; min-width: 0; }
 #search { width: 100%; min-height: 52px; padding: 8px 16px; border-radius: 999px; border: 2px solid var(--line); background: #0b0f14; }
@@ -85,6 +93,8 @@ body.dropping::after { content: "Drop songs to add them"; position: fixed; inset
 @media (max-width: 520px) {
   h1 { display: none; }
   .dur { display: none; }
+  .chip.second { display: none; }
+  .row .icon { width: 44px; min-width: 44px; }
   button.primary#add { padding: 10px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

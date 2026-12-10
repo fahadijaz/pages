@@ -1,7 +1,8 @@
 // The music player page: library list, adding songs, playback.
 import { songs as songStore, covers, audio as audioStore, settings, space, protect } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
-import { SORTS, view, nextId, previousId, clock, size, songKey } from "./library.js";
+import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData } from "./library.js";
+import { classify, buildProfile, colorFor } from "./language.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
 const ROW = 76;                 // px, matches --row in app.css
@@ -27,7 +28,7 @@ const state = {
   all: [],                  // every song
   shown: [],                // songs in the list now
   byId: new Map(),
-  query: "", sort: "added", favOnly: false,
+  query: "", sort: "added", favOnly: false, language: "",
   shuffle: false, repeat: "off", nameOrder: "title-artist",
   current: null,            // id playing (or paused)
   order: [],                // ids in play order (the list as it was when playback started)
@@ -62,8 +63,23 @@ const initials = (song) => (song.artist || song.title || "?").trim().slice(0, 2)
 // ---------- library list (only the visible rows exist) ----------
 const scroller = $("scroller"), rowsBox = $("rows");
 let drawPending = false;
-function refresh() {
-  state.shown = view(state.all, state.query, state.sort, state.favOnly);
+/** Work out every song's languages: the one set by hand, else from the song, else from the artist's other songs. */
+function assignLanguages() {
+  const profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang })));
+  for (const s of state.all) {
+    const r = classify(s.artist, s.title, s.lang, profile);
+    s.langs = r.languages; s.langSource = r.source;
+  }
+  const sel = $("langFilter"), counts = languageCounts(state.all);
+  sel.replaceChildren(new Option("All languages", ""));
+  for (const [lang, n] of counts) sel.add(new Option(`${lang === "?" ? "Unknown" : lang} (${n})`, lang));
+  if (![...sel.options].some((o) => o.value === state.language)) state.language = "";
+  sel.value = state.language;
+  sel.classList.toggle("hide", counts.length < 2);
+}
+function refresh(recount = true) {
+  if (recount) assignLanguages();
+  state.shown = view(state.all, state.query, state.sort, state.favOnly, state.language);
   rowsBox.style.height = state.shown.length * ROW + "px";
   $("empty").classList.toggle("hide", state.all.length > 0);
   rowsBox.classList.toggle("hide", state.all.length === 0);
@@ -94,13 +110,18 @@ function rowFor(song, i) {
   const artist = document.createElement("div"); artist.className = "artist";
   artist.textContent = [song.artist, song.album].filter(Boolean).join(" · ") || "Unknown artist";
   text.append(title, artist);
+  const chips = [];
+  (song.langs || []).slice(0, 2).forEach((lang, n) => {
+    const chip = document.createElement("span"); chip.className = "chip" + (n ? " second" : ""); chip.textContent = lang; chip.style.color = colorFor(lang);
+    chips.push(chip);
+  });
   const dur = document.createElement("div"); dur.className = "dur"; dur.textContent = song.duration ? clock(song.duration) : "";
   const fav = document.createElement("button");
   fav.className = "icon fav"; fav.dataset.act = "fav"; fav.setAttribute("aria-pressed", String(!!song.fav));
   fav.setAttribute("aria-label", song.fav ? "Remove from favourites" : "Add to favourites"); fav.innerHTML = svg(song.fav ? "heart" : "heartOff");
   const more = document.createElement("button");
   more.className = "icon"; more.dataset.act = "more"; more.setAttribute("aria-label", "More for " + song.title); more.innerHTML = svg("more");
-  row.append(cover, text, dur, fav, more);
+  row.append(cover, text, ...chips, dur, fav, more);
   return row;
 }
 scroller.addEventListener("scroll", () => { if (!drawPending) { drawPending = true; requestAnimationFrame(() => draw(false)); } }, { passive: true });
@@ -124,13 +145,13 @@ async function updateCount() {
 async function toggleFav(song) {
   song.fav = !song.fav;
   await songStore.put(song);
-  if (state.favOnly) refresh(); else draw(true);
+  if (state.favOnly) refresh(false); else draw(true);
 }
 function openSongMenu(song) {
   state.menuFor = song.id;
   $("sdTitle").textContent = song.title;
-  $("sdInfo").textContent = [song.artist, song.album, song.year, song.duration ? clock(song.duration) : "", size(song.size),
-                             song.plays ? `played ${song.plays}×` : ""].filter(Boolean).join(" · ");
+  $("sdInfo").textContent = [song.artist, song.album, song.year, song.genre, (song.langs || []).join(" / "), song.duration ? clock(song.duration) : "",
+                             size(song.size), song.plays ? `played ${song.plays}×` : ""].filter(Boolean).join(" · ");
   $("songDialog").showModal();
 }
 $("sdClose").onclick = () => $("songDialog").close();
@@ -139,6 +160,33 @@ $("sdNext").onclick = () => {
   if (!state.current) { startFrom(id); return; }
   state.upNext.push(id); toast("Plays next");
 };
+// ---------- language set by hand ----------
+const LANG_SOURCE = { given: "set by you", script: "from the writing", "artist map": "known artist", words: "from words in the title",
+                      "artist profile": "from this artist's other songs", "": "not known" };
+$("sdLang").onclick = () => {
+  const song = state.byId.get(state.menuFor); $("songDialog").close();
+  if (!song) return;
+  $("ldInfo").textContent = `${song.title}: ${(song.langs || []).join(" / ") || "unknown"} (${LANG_SOURCE[song.langSource] || ""})`;
+  const box = $("ldChoices"); box.replaceChildren();
+  for (const [lang] of languageCounts(state.all)) {
+    if (lang === "?") continue;
+    const b = document.createElement("button"); b.textContent = lang; b.style.color = colorFor(lang); b.onclick = () => setLanguage(song, lang);
+    box.appendChild(b);
+  }
+  $("ldOther").value = "";
+  $("langDialog").showModal();
+};
+async function setLanguage(song, lang) {
+  $("langDialog").close();
+  if (lang) song.lang = lang; else delete song.lang;
+  await songStore.put(song);
+  refresh();                                   // other songs by the artist follow the correction
+  toast(lang ? `${song.title}: ${lang}` : "Language worked out automatically");
+}
+$("ldSet").onclick = () => { const v = $("ldOther").value.trim(); if (v) setLanguage(state.byId.get(state.menuFor), v[0].toUpperCase() + v.slice(1)); };
+$("ldAuto").onclick = () => setLanguage(state.byId.get(state.menuFor), "");
+$("ldClose").onclick = () => $("langDialog").close();
+
 $("sdRemove").onclick = async () => {
   const id = state.menuFor, song = state.byId.get(id); $("songDialog").close();
   if (!song) return;
@@ -325,6 +373,23 @@ $("pickFolder").onclick = () => $("inFolder").click();
 $("inFiles").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
 $("inFolder").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
 $("nameOrder").onchange = (e) => { state.nameOrder = e.target.value; settings.set("nameOrder", state.nameOrder); };
+// ---------- favourites, play counts and languages from the desktop app ----------
+$("pickDesk").onclick = () => $("inDesk").click();
+$("inDesk").onchange = async (e) => {
+  const total = { favs: 0, plays: 0, langs: 0 }; let read = 0;
+  for (const file of e.target.files) {
+    try {
+      const r = applyDesktopData(state.all, JSON.parse(await file.text()));
+      for (const s of r.changed) await songStore.put(s);
+      total.favs += r.favs; total.plays += r.plays; total.langs += r.langs; read++;
+    } catch (err) { /* not a file we understand: skip it */ }
+  }
+  e.target.value = "";
+  $("addStatus").textContent = read ? `Brought over ${total.favs} favourite(s), ${total.plays} play count(s), ${total.langs} language(s).`
+                                    : "Those files could not be read.";
+  refresh();
+};
+
 let dragDepth = 0;
 window.addEventListener("dragenter", (e) => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; document.body.classList.add("dropping"); } });
 window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dropping"); } });
@@ -336,9 +401,10 @@ window.addEventListener("drop", (e) => {
 
 // ---------- search, sort, filter ----------
 let searchTimer = 0;
-$("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.query = $("search").value; scroller.scrollTop = 0; refresh(); }, 120); });
-$("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(); };
-$("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(); };
+$("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.query = $("search").value; scroller.scrollTop = 0; refresh(false); }, 120); });
+$("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(false); };
+$("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
+$("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
 
 // ---------- start ----------
 async function start() {

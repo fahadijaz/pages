@@ -22,9 +22,10 @@
   </div>
   <div class="bar sub">
     <span id="count">Loading…</span>
-    <label class="sort">Sort
+    <span class="filters">
+      <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
-    </label>
+    </span>
   </div>
 </header>
 
@@ -71,6 +72,13 @@
       <option value="artist-title">Artist - Title</option>
     </select>
   </label>
+  <details class="desk">
+    <summary>Coming from the desktop app?</summary>
+    <p class="dim">Bring over favourites, play counts and the languages you set by hand. Choose <b>library_stats.json</b> and
+       <b>app_state.json</b> from the desktop app's folder (either or both). Add your songs first.</p>
+    <button id="pickDesk">Choose those files</button>
+    <input id="inDesk" type="file" multiple accept=".json,application/json" hidden>
+  </details>
   <p id="addStatus" class="status" role="status"></p>
   <progress id="addProgress" value="0" max="1" hidden></progress>
   <p class="dim" id="addHint">On a computer you can also drop files anywhere on this page.
@@ -83,9 +91,21 @@
   <p id="sdInfo" class="dim"></p>
   <div class="choices column">
     <button id="sdNext" class="big">Play next</button>
+    <button id="sdLang" class="big">Change language</button>
     <button id="sdRemove" class="big danger">Remove from this browser</button>
   </div>
   <div class="actions"><button id="sdClose">Close</button></div>
+</dialog>
+
+<dialog id="langDialog">
+  <h2>Language</h2>
+  <p id="ldInfo" class="dim"></p>
+  <div id="ldChoices" class="choices"></div>
+  <label class="line">Another language
+    <input id="ldOther" type="text" autocomplete="off" placeholder="Type a language">
+    <button id="ldSet">Set</button>
+  </label>
+  <div class="actions"><button id="ldAuto">Work it out automatically</button><button id="ldClose">Close</button></div>
 </dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>

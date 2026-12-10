@@ -17,13 +17,15 @@ export function songKey(artist, title) {
  * @param {string} query     Search text; every word must appear in title, artist or album.
  * @param {string} sort      A key of SORTS.
  * @param {boolean} favOnly  Show favourites only.
+ * @param {string} language  Show only songs whose first language is this; "?" = unknown; "" = all.
  */
-export function view(all, query, sort, favOnly) {
+export function view(all, query, sort, favOnly, language = "") {
   const words = fold(query).split(/\s+/).filter(Boolean);
   let list = all.filter((s) => {
     if (favOnly && !s.fav) return false;
+    if (language && !(language === "?" ? !(s.langs || []).length : (s.langs || [])[0] === language)) return false;
     if (!words.length) return true;
-    const hay = fold(s.title + " " + s.artist + " " + s.album);
+    const hay = fold(s.title + " " + s.artist + " " + s.album + " " + (s.langs || []).join(" "));
     return words.every((w) => hay.includes(w));
   });
   const text = (k) => (a, b) => fold(a[k]).localeCompare(fold(b[k])) || fold(a.title).localeCompare(fold(b.title));
@@ -75,4 +77,40 @@ export function size(bytes) {
   if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + " GB";
   if (bytes >= 1048576) return Math.round(bytes / 1048576) + " MB";
   return Math.round((bytes || 0) / 1024) + " KB";
+}
+
+/**
+ * Count songs per first language, most songs first. Unknown is counted under "?".
+ * @returns {[string, number][]}
+ */
+export function languageCounts(all) {
+  const m = new Map();
+  for (const s of all) { const k = (s.langs || [])[0] || "?"; m.set(k, (m.get(k) || 0) + 1); }
+  return [...m].sort((a, b) => (a[0] === "?") - (b[0] === "?") || b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+/**
+ * Bring favourites, play counts and hand-set languages over from the desktop collector's files.
+ * @param {object[]} songs  Library songs; changed in place.
+ * @param {object} data     Parsed library_stats.json ({fav, plays, last}) or app_state.json ({language_overrides}).
+ * @returns {{favs:number, plays:number, langs:number, changed:object[]}} What was applied, and the songs to save.
+ */
+export function applyDesktopData(songs, data) {
+  const out = { favs: 0, plays: 0, langs: 0, changed: [] };
+  if (!data || typeof data !== "object") return out;
+  const norm = (k) => { const at = String(k).indexOf("|"); return at < 0 ? "" : songKey(String(k).slice(0, at), String(k).slice(at + 1)); };
+  const favs = new Set((Array.isArray(data.fav) ? data.fav : []).map(norm));
+  const plays = new Map(Object.entries(data.plays || {}).map(([k, v]) => [norm(k), Number(v) || 0]));
+  const last = new Map(Object.entries(data.last || {}).map(([k, v]) => [norm(k), Date.parse(v) || 0]));
+  const langs = new Map(Object.entries(data.language_overrides || {}).map(([k, v]) => [norm(k), String(v || "").trim()]));
+  for (const s of songs) {
+    const key = songKey(s.artist, s.title);
+    let touched = false;
+    if (favs.has(key) && !s.fav) { s.fav = true; out.favs++; touched = true; }
+    if ((plays.get(key) || 0) > (s.plays || 0)) { s.plays = plays.get(key); out.plays++; touched = true; }
+    if ((last.get(key) || 0) > (s.lastPlayed || 0)) { s.lastPlayed = last.get(key); touched = true; }
+    if (langs.get(key) && s.lang !== langs.get(key)) { s.lang = langs.get(key); out.langs++; touched = true; }
+    if (touched) out.changed.push(s);
+  }
+  return out;
 }

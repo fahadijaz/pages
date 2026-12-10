@@ -8,15 +8,18 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `app.js` | Page logic: draws only the visible rows, adds songs, plays them, remembers settings and the last position. |
 | `db.js` | Storage. Song details and cover thumbnails in IndexedDB; audio in the browser's private file store, or IndexedDB where that cannot be written. |
 | `tags.js` | Reads title, artist, album, year, genre and cover from MP3 (ID3v2.2 to 2.4), M4A and FLAC. Falls back to the file name. |
+| `language.js` | Works out each song's language from its writing, a few known artists, title words and the artist's other songs. Same rules and word lists as the desktop collector. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
-| `dev/` | Checks run with Node: `node music/dev/test_library.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
+| `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
 
 ## Using it
 
 - **Add songs**: choose files or a folder, or drop files on the page (computer). Songs already in the library (same artist and title) are skipped.
 - **Play**: tap a song; the list as shown becomes the play order. Shuffle, repeat (off, all, one), previous, next, seek. The heart marks favourites; the heart in the top bar shows only those. The ⋮ menu has *Play next* and *Remove from this browser*.
-- **Search** matches every word against title, artist and album. **Sort** by recently added, title, artist, album or most played.
+- **Language**: each song gets a language chip, worked out automatically; the ⋮ menu has *Change language*, and the other songs by that artist follow a correction. The language box above the list shows one language only.
+- **Coming from the desktop app**: in *Add songs*, choose its `library_stats.json` and `app_state.json` to bring over favourites, play counts and the languages set by hand.
+- **Search** matches every word against title, artist, album and language. **Sort** by recently added, title, artist, album or most played.
 - The last song and position come back (paused) on the next visit.
 
 ## Limits
