@@ -125,7 +125,7 @@
 
   <section>
     <h2>5 · Change files on the USB stick</h2>
-    <p>Needed to rename, move or delete songs and to save playlists. The test creates one small file named
+    <p>Optional: skip this step if nothing on the stick should be touched. It is needed to rename, move or delete songs and to save playlists. The test creates one small file named
        <b>_browser_test.txt</b> in the folder you choose, renames it, then deletes it. Nothing else is touched.</p>
     <button id="writeTest">Run the write test</button>
     <button id="saveTest">Save a file (other way)</button>
@@ -204,7 +204,30 @@
   </section>
 
   <section>
-    <h2>10 · Result</h2>
+    <h2>10 · Where downloads go, and what the folders look like</h2>
+    <p>This step only reads names. It never changes, moves or deletes anything.</p>
+    <ol><li>If you have not done so in step 9, tap <b>Download a small text file</b> and note what the browser says about where it saved it.</li>
+        <li>Tap <b>Look inside a folder</b> and choose the browser's download folder (often "Download"), or the top of the
+            car's storage, or the USB stick. You can repeat it for other folders; the last one is kept.</li></ol>
+    <button id="dlTxt">Download a small text file</button>
+    <button id="exDir">Look inside a folder</button>
+    <label class="btn" for="exIn">Look inside a folder (older way)</label>
+    <input type="file" id="exIn" webkitdirectory multiple>
+    <p class="res" id="exRes"></p>
+    <div id="exTree" class="dim" style="max-height:320px;overflow:auto;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:16px"></div>
+    <p>If the browser showed a location for the download, type it here (optional):</p>
+    <input type="text" id="dlPath" placeholder="/storage/emulated/0/Download" autocomplete="off" autocapitalize="off">
+    <div class="q"><span>Did the browser show where it saved the download (a message, or a downloads list)?</span>
+      <button data-q="dlSeen" data-v="1">Yes</button><button data-q="dlSeen" data-v="0">No</button></div>
+    <p class="dim">Address-bar route: in a new tab try <b>file:///storage/emulated/0/Download/</b> and <b>file:///sdcard/Download/</b>.
+       If a list appears, the downloaded file should be in it.</p>
+    <div class="q"><span>Did one of those addresses list the downloaded file?</span>
+      <button data-q="dlFile" data-v="1">Yes</button><button data-q="dlFile" data-v="0">No</button></div>
+    <p class="dim">The names of the top folders you look at are included in the result code.</p>
+  </section>
+
+  <section>
+    <h2>11 · Result</h2>
     <p>Scan with your phone camera and open the link, or take a photo of this whole box.</p>
     <div id="qrwrap"><canvas id="qr" width="10" height="10"></canvas></div>
     <p class="dim" id="summary"></p>
@@ -326,13 +349,16 @@ var EVENTS = [
   ["appSet", "Settings link left the browser"], ["btPick", "Bluetooth device list opened"],
   ["usbPick", "USB device list opened"], ["micOk", "Microphone allowed"], ["notiOk", "Notifications allowed"],
   ["geoHead", "Position includes direction"], ["geoAlt", "Position includes height"], ["batOk", "Battery value readable"],
-  ["bridge", "Extra car or system objects on the page"], ["touch2", "Several fingers at once"]
+  ["bridge", "Extra car or system objects on the page"], ["touch2", "Several fingers at once"],
+  ["exA", "Looked inside a folder"], ["exB", "Looked inside a folder (older way)"],
+  ["dlFound", "Found the downloaded file in that folder"]
 ];
 var QUESTIONS = [["tone", "Heard the tone"], ["tts", "Heard speech"], ["usb", "Saw the USB stick"],
   ["play", "Plays and seeks"], ["auto", "Auto next"], ["vid", "Video picture"], ["bg", "Plays outside the browser"],
   ["drive", "Plays while driving"], ["kb", "On-screen keyboard"], ["lanNav", "Local address opens in a tab"],
   ["a2hs", "Menu has shortcut or bookmark"], ["offline", "Opens without internet"], ["apkDl", "Package download started"],
-  ["apkInst", "Offered to install the package"], ["fileUrl", "file:// address shows folders"]];
+  ["apkInst", "Offered to install the package"], ["fileUrl", "file:// address shows folders"],
+  ["dlSeen", "Browser showed the download location"], ["dlFile", "file:// address lists the download"]];
 var E = {}, A = {};
 
 function chips(pairs, values) {
@@ -775,6 +801,60 @@ $("apk").onclick = function () {
   } catch (e) { said("appRes", "Download did not work.", "bad"); }
 };
 
+/* ---- 10. downloads and folder structure (read only) ---- */
+var DL_NAMES = /^(_browser_test.*\.txt|browser_test_placeholder.*\.apk)$/i;
+$("dlTxt").onclick = function () {
+  try {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["car browser test\n"], { type: "text/plain" }));
+    a.download = "_browser_test.txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    said("exRes", "Asked the browser to download _browser_test.txt. Watch for a message saying where it went.");
+  } catch (e) { said("exRes", "Download did not work.", "bad"); }
+};
+$("dlPath").onchange = function () { note("dlPath", this.value.slice(0, 60)); };
+/* tree: { name, dirs, files, depth, capped, top: [{n, d (is folder), c (items inside)}], ext: {mp3: 3}, found: [names] } */
+function showTree(tr, how) {
+  var lines = [], i, ex = [], k;
+  for (i = 0; i < tr.top.length && i < 80; i++) { lines.push((tr.top[i].d ? "[folder] " + tr.top[i].n + "  (" + tr.top[i].c + " inside)" : "         " + tr.top[i].n)); }
+  if (tr.top.length > 80) { lines.push("… and " + (tr.top.length - 80) + " more"); }
+  $("exTree").textContent = lines.join("\n");
+  for (k in tr.ext) { if (Object.prototype.hasOwnProperty.call(tr.ext, k)) { ex.push([k, tr.ext[k]]); } }
+  ex.sort(function (a, b) { return b[1] - a[1]; });
+  var names = [];
+  for (i = 0; i < tr.top.length && names.length < 10; i++) { if (tr.top[i].d) { names.push(tr.top[i].n.slice(0, 14)); } }
+  X.exRoot = String(tr.name || "").slice(0, 24); X.exN = "d" + tr.dirs + "f" + tr.files + "L" + tr.depth + (tr.capped ? "+" : "");
+  X.exTop = names.join(","); X.exExt = ex.slice(0, 6).map(function (p) { return p[0] + ":" + p[1]; }).join(",");
+  E["ex" + how] = "1";
+  if (tr.found.length) { E.dlFound = "1"; X.dlIn = String(tr.found[0]).slice(0, 48); }
+  else if (E.dlFound !== "1") { E.dlFound = "0"; }
+  said("exRes", "“" + (tr.name || "(top)") + "”: " + tr.dirs + " folder(s), " + tr.files + " file(s), " + tr.depth + " level(s) deep" + (tr.capped ? " (stopped counting early)" : "") +
+       (tr.found.length ? ". The downloaded test file is in “" + tr.found[0] + "”, so that is where downloads go." : ". The downloaded test file is not in this folder."), tr.found.length ? "ok" : "");
+  render();
+}
+$("exDir").onclick = function () {
+  if (!window.MODERN || V.dir !== "1") { ev("exA", 0); said("exRes", "This browser cannot open a folder this way. Try the older way.", "bad"); return; }
+  said("exRes", "Choose a folder…");
+  window.MODERN.explore().then(function (tr) { showTree(tr, "A"); },
+    function (e) { ev("exA", 0); note("errEx", e.name); said("exRes", "Could not look inside (" + e.name + ").", "bad"); });
+};
+$("exIn").onchange = function () {
+  var f = this.files || [], tr = { name: "", dirs: 0, files: 0, depth: 0, capped: false, top: [], ext: {}, found: [] }, seenDirs = {}, topIdx = {}, i;
+  for (i = 0; i < f.length; i++) {
+    var parts = (f[i].webkitRelativePath || f[i].name).split("/"); if (!tr.name && parts.length > 1) { tr.name = parts[0]; }
+    var rel = parts.slice(1); if (!rel.length) { rel = [f[i].name]; }
+    tr.files++; if (rel.length > tr.depth) { tr.depth = rel.length; }
+    var dot = f[i].name.lastIndexOf("."), ext = dot > 0 ? f[i].name.slice(dot + 1).toLowerCase().slice(0, 5) : "none"; tr.ext[ext] = (tr.ext[ext] || 0) + 1;
+    if (DL_NAMES.test(f[i].name)) { tr.found.push(parts.slice(0, -1).join("/") || "(top)"); }
+    for (var d = 1; d < rel.length; d++) { var key = rel.slice(0, d).join("/"); if (!seenDirs[key]) { seenDirs[key] = 1; tr.dirs++; } }
+    var first = rel[0], isDir = rel.length > 1;
+    if (topIdx[first] === undefined) { topIdx[first] = tr.top.length; tr.top.push({ n: first, d: isDir, c: 0 }); }
+    if (isDir) { tr.top[topIdx[first]].c++; }
+  }
+  if (!f.length) { ev("exB", 0); said("exRes", "The browser returned nothing for that folder.", "warn"); return; }
+  tr.top.sort(function (a, b) { return (b.d - a.d) || (a.n < b.n ? -1 : 1); });
+  showTree(tr, "B");
+};
+
 /* ---- things measured in the background ---- */
 (function () {
   var last = Date.now(), worst = 0, wasHidden = false;
@@ -871,6 +951,32 @@ window.MODERN = (function () {
       try { await dir.removeEntry(last); set("wDel", true); steps.push("delete ✓"); }
       catch (e) { set("wDel", false); steps.push("delete ✗ (please remove " + last + " by hand)"); }
       return steps.join(" · ");
+    },
+    explore: async function () {          // read only: lists names, never opens a file for writing
+      const root = await window.showDirectoryPicker({ mode: "read" });
+      const tr = { name: root.name, dirs: 0, files: 0, depth: 0, capped: false, top: [], ext: {}, found: [] };
+      const LIMIT = 4000, MAX_DEPTH = 5, isDl = /^(_browser_test.*\.txt|browser_test_placeholder.*\.apk)$/i;
+      async function walk(dir, depth, topItem, path) {
+        for await (const entry of dir.values()) {
+          if (tr.dirs + tr.files >= LIMIT) { tr.capped = true; return; }
+          if (depth > tr.depth) { tr.depth = depth; }
+          let item = topItem;
+          if (depth === 1) { item = { n: entry.name, d: entry.kind === "directory", c: 0 }; tr.top.push(item); }
+          else if (item) { item.c++; }
+          if (entry.kind === "directory") {
+            tr.dirs++;
+            if (depth < MAX_DEPTH) { try { await walk(entry, depth + 1, item, path + "/" + entry.name); } catch (e) { /* folder not readable: skip it */ } }
+          } else {
+            tr.files++;
+            const dot = entry.name.lastIndexOf("."), ext = dot > 0 ? entry.name.slice(dot + 1).toLowerCase().slice(0, 5) : "none";
+            tr.ext[ext] = (tr.ext[ext] || 0) + 1;
+            if (isDl.test(entry.name)) { tr.found.push(path); }
+          }
+        }
+      }
+      await walk(root, 1, null, root.name || "(top)");
+      tr.top.sort(function (a, b) { return (b.d - a.d) || (a.n < b.n ? -1 : 1); });
+      return tr;
     },
     bigTest: async function (mb) {
       const root = await navigator.storage.getDirectory(), name = "_big_test.bin", t0 = Date.now();
