@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car browser test</title>
+<style>
+  :root { --bg:#10141a; --card:#1b222c; --line:#2a3442; --txt:#e8edf2; --dim:#9aa7b5;
+          --ok:#34d399; --bad:#f87171; --warn:#fbbf24; --accent:#2dd4bf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 20px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--txt); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  h1 { font-size: 30px; margin: 4px 0; }
+  h2 { font-size: 22px; margin: 0 0 10px; }
+  h3 { font-size: 16px; margin: 14px 0 6px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; }
+  p { margin: 6px 0; }
+  .dim { color: var(--dim); font-size: 17px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin: 16px 0; }
+  button, label.btn { display: inline-block; font: inherit; font-weight: 600; min-height: 60px; padding: 12px 20px;
+           margin: 6px 8px 6px 0; border-radius: 14px; border: 2px solid var(--accent); background: transparent;
+           color: var(--txt); cursor: pointer; }
+  button:active, label.btn:active, button.sel { background: var(--accent); color: #062b27; }
+  button:disabled { opacity: .4; }
+  input[type=file] { position: absolute; left: -9999px; }
+  .chips span { display: inline-block; font-size: 16px; padding: 4px 10px; margin: 3px 4px 3px 0; border-radius: 999px;
+                border: 1px solid var(--line); }
+  .chips .y { border-color: var(--ok); color: var(--ok); }
+  .chips .n { border-color: #5b2b2b; color: var(--bad); }
+  .chips .m { border-color: var(--warn); color: var(--warn); }
+  .chips .u { color: var(--dim); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  video { width: 100%; max-height: 300px; background: #000; border-radius: 10px; margin: 10px 0; }
+  #now, .res { font-weight: 600; min-height: 1.5em; }
+  #list { max-height: 220px; overflow: auto; font-size: 17px; color: var(--dim); }
+  #list div { padding: 6px 4px; border-top: 1px solid var(--line); cursor: pointer; }
+  .q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border-top: 1px solid var(--line); padding: 8px 0; }
+  .q span { flex: 1 1 320px; }
+  .q button { min-height: 50px; padding: 8px 20px; margin: 2px; }
+  #qrwrap { background: #fff; display: inline-block; padding: 16px; border-radius: 12px; }
+  #qr { display: block; image-rendering: pixelated; }
+  #code { font: 600 15px/1.4 ui-monospace, Consolas, monospace; word-break: break-all; color: var(--dim);
+          background: #0b0f14; border-radius: 12px; padding: 12px; margin-top: 12px; }
+  textarea { width: 100%; height: 300px; font: 15px/1.4 ui-monospace, Consolas, monospace; background: #0b0f14;
+             color: var(--txt); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .hide { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Car browser test</h1>
+
+  <!-- ===== report view (opened on a phone by scanning the code) ===== -->
+  <div id="reportView" class="hide">
+    <p class="dim">This is the result scanned from the car. Send the text below to whoever asked for it.</p>
+    <section>
+      <button id="copy">Copy report</button>
+      <button id="share" class="hide">Share…</button>
+      <span id="copied" class="ok"></span>
+      <textarea id="reportText" readonly></textarea>
+    </section>
+    <section><h2>Details</h2><div id="reportChips"></div></section>
+  </div>
+
+  <!-- ===== test view (in the car) ===== -->
+  <div id="testView">
+  <p class="dim">Work down the page, then scan the code at the bottom with your phone (or take a photo of it).
+     Every step is optional. No files or positions leave this screen; step 7 makes one request to github.com.</p>
+
+  <section>
+    <h2>1 · What this browser can do</h2>
+    <div id="auto"></div>
+    <p class="dim" id="ua"></p>
+  </section>
+
+  <section>
+    <h2>2 · Sound and speech</h2>
+    <button id="beep">Play test tone</button>
+    <button id="speak">Speak a sentence</button>
+    <p class="res" id="soundRes"></p>
+    <div class="q"><span>Did you hear the tone from the car speakers?</span>
+      <button data-q="tone" data-v="1">Yes</button><button data-q="tone" data-v="0">No</button></div>
+    <div class="q"><span>Did you hear the spoken sentence?</span>
+      <button data-q="tts" data-v="1">Yes</button><button data-q="tts" data-v="0">No</button></div>
+  </section>
+
+  <section>
+    <h2>3 · Open songs or videos from the USB stick</h2>
+    <p>Plug in the USB stick, then try each button and look for the stick in the window that opens.</p>
+    <button id="pickDir">A · Open folder</button>
+    <label class="btn" for="inDir">B · Open folder (older way)</label>
+    <input type="file" id="inDir" webkitdirectory multiple>
+    <label class="btn" for="inFiles">C · Pick files</label>
+    <input type="file" id="inFiles" accept="audio/*,video/*,.mp3,.m4a,.flac,.ogg,.opus,.wav,.mp4,.mkv,.webm" multiple>
+    <p id="pickMsg" class="dim">Nothing opened yet.</p>
+    <div class="q"><span>Could you see the USB stick in any of them?</span>
+      <button data-q="usb" data-v="1">Yes</button><button data-q="usb" data-v="0">No</button></div>
+  </section>
+
+  <section>
+    <h2>4 · Play</h2>
+    <p id="now">Nothing loaded.</p>
+    <video id="player" controls preload="metadata" playsinline></video>
+    <div><button id="prev" disabled>◀ Previous</button><button id="next" disabled>Next ▶</button>
+         <button id="full">Full screen</button></div>
+    <div id="list"></div>
+    <div class="q"><span>Does a song play, and does dragging the bar jump to that point?</span>
+      <button data-q="play" data-v="1">Yes</button><button data-q="play" data-v="0">No</button></div>
+    <div class="q"><span>Does the next one start by itself when one ends?</span>
+      <button data-q="auto" data-v="1">Yes</button><button data-q="auto" data-v="0">No</button></div>
+    <div class="q"><span>If you picked a video: do you see the picture (parked)?</span>
+      <button data-q="vid" data-v="1">Yes</button><button data-q="vid" data-v="0">No</button></div>
+    <div class="q"><span>Does it keep playing when you leave the browser (home screen or map)?</span>
+      <button data-q="bg" data-v="1">Yes</button><button data-q="bg" data-v="0">No</button></div>
+    <div class="q"><span>Does it keep playing when the car is in Drive? (only check when it is safe)</span>
+      <button data-q="drive" data-v="1">Yes</button><button data-q="drive" data-v="0">No</button></div>
+  </section>
+
+  <section>
+    <h2>5 · Change files on the USB stick</h2>
+    <p>Needed to rename, move or delete songs and to save playlists. The test creates one small file named
+       <b>_browser_test.txt</b> in the folder you choose, renames it, then deletes it. Nothing else is touched.</p>
+    <button id="writeTest">Run the write test</button>
+    <button id="saveTest">Save a file (other way)</button>
+    <p class="res" id="writeRes"></p>
+  </section>
+
+  <section>
+    <h2>6 · Buttons and sensors</h2>
+    <p>Press the steering-wheel buttons (next, previous, volume, voice) and any keyboard. Then try the others.</p>
+    <p class="res" id="keysRes">No button seen yet.</p>
+    <button id="geo">Location and speed</button>
+    <button id="wake">Keep screen awake</button>
+    <button id="motion">Motion sensors</button>
+    <p class="res" id="sensRes"></p>
+  </section>
+
+  <section>
+    <h2>7 · Speed and internet</h2>
+    <button id="bench">Run speed test (3 seconds)</button>
+    <button id="net">Test internet access</button>
+    <p class="res" id="benchRes"></p>
+  </section>
+
+  <section>
+    <h2>8 · Result</h2>
+    <p>Scan with your phone camera and open the link, or take a photo of this whole box.</p>
+    <div id="qrwrap"><canvas id="qr" width="10" height="10"></canvas></div>
+    <p class="dim" id="summary"></p>
+    <div id="code"></div>
+  </section>
+  </div>
+</main>
+
+<script src="qr.js"></script>
+<script>
+/* Core: written in old-style JavaScript on purpose, so it still reports on an old browser. */
+var AV_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|wma|webm|mp4|m4v|mkv|mov)$/i;
+var VIDEO_EXT = /\.(webm|mp4|m4v|mkv|mov)$/i;
+var X = { visits: 0 };        // extra values (numbers and short texts)
+var V = {};                   // test key -> "1" | "0" | "m"
+var songs = [], index = -1;
+var player = document.getElementById("player");
+function $(id) { return document.getElementById(id); }
+function has(o, k) { try { return !!o && k in o; } catch (e) { return false; } }
+function t(fn) { try { return fn() ? "1" : "0"; } catch (e) { return "0"; } }
+function media(kind, type) {
+  try { var r = document.createElement(kind).canPlayType(type); return r === "probably" ? "1" : r ? "m" : "0"; }
+  catch (e) { return "0"; }
+}
+var nav = navigator, inp = document.createElement("input");
+
+/* Every test: [key, group, label, function]. Order is part of the result format: only add at the end. */
+var TESTS = [
+  ["mod", "Engine", "Modules", function () { return t(function () { return "noModule" in document.createElement("script"); }); }],
+  ["asy", "Engine", "Modern JavaScript", function () { return window.MODERN ? "1" : "0"; }],
+  ["wasm", "Engine", "WebAssembly", function () { return t(function () { return typeof WebAssembly === "object"; }); }],
+  ["grid", "Engine", "Modern layout", function () { return t(function () { return CSS.supports("display", "grid"); }); }],
+  ["sec", "Engine", "Secure page", function () { return t(function () { return window.isSecureContext; }); }],
+
+  ["ls", "Storage", "Settings", function () { return t(function () { localStorage.setItem("_t", "1"); localStorage.removeItem("_t"); return true; }); }],
+  ["idb", "Storage", "Database", function () { return t(function () { return has(window, "indexedDB"); }); }],
+  ["cache", "Storage", "Offline cache", function () { return t(function () { return has(window, "caches"); }); }],
+  ["sw", "Storage", "Works offline", function () { return t(function () { return has(nav, "serviceWorker"); }); }],
+  ["opfs", "Storage", "Private file store", function () { return t(function () { return nav.storage && nav.storage.getDirectory; }); }],
+  ["pers", "Storage", "Protected storage", function () { return t(function () { return nav.storage && nav.storage.persist; }); }],
+
+  ["dir", "Files", "Open folder", function () { return t(function () { return has(window, "showDirectoryPicker"); }); }],
+  ["ofp", "Files", "Open file (new)", function () { return t(function () { return has(window, "showOpenFilePicker"); }); }],
+  ["sfp", "Files", "Save file (new)", function () { return t(function () { return has(window, "showSaveFilePicker"); }); }],
+  ["wdir", "Files", "Open folder (old)", function () { return t(function () { return "webkitdirectory" in inp; }); }],
+  ["file", "Files", "Read files", function () { return t(function () { return window.File && window.FileReader && URL.createObjectURL; }); }],
+  ["mv", "Files", "Rename and move", function () { return t(function () { return "move" in FileSystemFileHandle.prototype; }); }],
+  ["dl", "Files", "Download link", function () { return t(function () { return "download" in document.createElement("a"); }); }],
+
+  ["mp3", "Audio", "MP3", function () { return media("audio", "audio/mpeg"); }],
+  ["m4a", "Audio", "M4A", function () { return media("audio", 'audio/mp4; codecs="mp4a.40.2"'); }],
+  ["flac", "Audio", "FLAC", function () { return media("audio", "audio/flac"); }],
+  ["ogg", "Audio", "OGG", function () { return media("audio", 'audio/ogg; codecs="vorbis"'); }],
+  ["opus", "Audio", "Opus", function () { return media("audio", 'audio/ogg; codecs="opus"'); }],
+  ["wav", "Audio", "WAV", function () { return media("audio", "audio/wav"); }],
+  ["actx", "Audio", "Equaliser and visuals", function () { return t(function () { return window.AudioContext || window.webkitAudioContext; }); }],
+  ["ms", "Audio", "Media keys", function () { return t(function () { return has(nav, "mediaSession"); }); }],
+  ["sink", "Audio", "Choose speaker", function () { return t(function () { return "setSinkId" in HTMLMediaElement.prototype; }); }],
+  ["tts", "Audio", "Speaks text", function () { return t(function () { return has(window, "speechSynthesis"); }); }],
+  ["stt", "Audio", "Voice input", function () { return t(function () { return window.SpeechRecognition || window.webkitSpeechRecognition; }); }],
+
+  ["h264", "Video", "MP4 (H.264)", function () { return media("video", 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'); }],
+  ["hevc", "Video", "HEVC", function () { return media("video", 'video/mp4; codecs="hvc1.1.6.L93.B0"'); }],
+  ["vp9", "Video", "WebM (VP9)", function () { return media("video", 'video/webm; codecs="vp9"'); }],
+  ["av1", "Video", "AV1", function () { return media("video", 'video/mp4; codecs="av01.0.05M.08"'); }],
+  ["mse", "Video", "Streaming", function () { return t(function () { return window.MediaSource || window.ManagedMediaSource; }); }],
+  ["eme", "Video", "Protected video", function () { return t(function () { return nav.requestMediaKeySystemAccess; }); }],
+  ["fs", "Video", "Full screen", function () { return t(function () { return document.fullscreenEnabled || document.webkitFullscreenEnabled; }); }],
+  ["pip", "Video", "Picture in picture", function () { return t(function () { return document.pictureInPictureEnabled; }); }],
+
+  ["c2d", "Graphics", "Drawing", function () { return t(function () { return document.createElement("canvas").getContext("2d"); }); }],
+  ["gl", "Graphics", "3D", function () { return t(function () { return document.createElement("canvas").getContext("webgl"); }); }],
+  ["gl2", "Graphics", "3D (newer)", function () { return t(function () { return document.createElement("canvas").getContext("webgl2"); }); }],
+  ["gpu", "Graphics", "WebGPU", function () { return t(function () { return has(nav, "gpu"); }); }],
+
+  ["geo", "Device", "Location", function () { return t(function () { return has(nav, "geolocation"); }); }],
+  ["ori", "Device", "Compass and tilt", function () { return t(function () { return has(window, "DeviceOrientationEvent"); }); }],
+  ["mot", "Device", "Motion", function () { return t(function () { return has(window, "DeviceMotionEvent"); }); }],
+  ["bat", "Device", "Battery", function () { return t(function () { return nav.getBattery; }); }],
+  ["wl", "Device", "Screen awake", function () { return t(function () { return has(nav, "wakeLock"); }); }],
+  ["pad", "Device", "Game controller", function () { return t(function () { return nav.getGamepads; }); }],
+  ["bt", "Device", "Bluetooth devices", function () { return t(function () { return has(nav, "bluetooth"); }); }],
+  ["usb", "Device", "USB devices", function () { return t(function () { return has(nav, "usb"); }); }],
+  ["ser", "Device", "Serial devices", function () { return t(function () { return has(nav, "serial"); }); }],
+  ["hid", "Device", "HID devices", function () { return t(function () { return has(nav, "hid"); }); }],
+  ["cam", "Device", "Camera and microphone", function () { return t(function () { return nav.mediaDevices && nav.mediaDevices.getUserMedia; }); }],
+  ["touch", "Device", "Touch", function () { return t(function () { return nav.maxTouchPoints > 0; }); }],
+  ["clip", "Device", "Clipboard", function () { return t(function () { return nav.clipboard && nav.clipboard.writeText; }); }],
+  ["shr", "Device", "Share", function () { return t(function () { return nav.share; }); }],
+  ["noti", "Device", "Notifications", function () { return t(function () { return has(window, "Notification"); }); }],
+
+  ["ws", "Network", "Live connection", function () { return t(function () { return has(window, "WebSocket"); }); }],
+  ["rtc", "Network", "Device to device", function () { return t(function () { return has(window, "RTCPeerConnection"); }); }],
+  ["bc", "Network", "Between tabs", function () { return t(function () { return has(window, "BroadcastChannel"); }); }],
+  ["on", "Network", "Online now", function () { return t(function () { return nav.onLine; }); }]
+];
+/* Things that happened: [key, label]. Same rule: only add at the end. */
+var EVENTS = [
+  ["tonePlay", "Tone started"], ["pickA", "Open folder worked"], ["pickB", "Open folder (old) worked"],
+  ["pickC", "Pick files worked"], ["played", "Something played"], ["ended", "Next started by itself"],
+  ["vplayed", "A video played"], ["bgPlay", "Kept playing when hidden"], ["mkey", "Media keys reached the page"],
+  ["wCreate", "Created a file on the stick"], ["wRead", "Read it back"], ["wMove", "Renamed it"],
+  ["wDel", "Deleted it"], ["wSave", "Saved a file (other way)"], ["geoOk", "Got a position"],
+  ["geoSpd", "Position includes speed"], ["wlOk", "Screen stays awake"], ["oriEv", "Tilt sensor sends data"],
+  ["motEv", "Motion sensor sends data"], ["fsOk", "Full screen worked"], ["netOk", "Internet request worked"],
+  ["inst", "Can be installed as an app"], ["persOk", "Storage is protected"], ["voices", "Has voices"]
+];
+var QUESTIONS = [["tone", "Heard the tone"], ["tts", "Heard speech"], ["usb", "Saw the USB stick"],
+  ["play", "Plays and seeks"], ["auto", "Auto next"], ["vid", "Video picture"], ["bg", "Plays outside the browser"],
+  ["drive", "Plays while driving"]];
+var E = {}, A = {};
+
+function chips(pairs, values) {
+  var html = "", group = "";
+  for (var i = 0; i < pairs.length; i++) {
+    var p = pairs[i], g = p.length > 2 && typeof p[1] === "string" && p.length === 4 ? p[1] : "";
+    var label = p.length === 4 ? p[2] : p[1], v = values[p[0]];
+    if (g && g !== group) { html += "<h3>" + g + "</h3>"; group = g; }
+    var cls = v === "1" ? "y" : v === "m" ? "m" : v === "0" ? "n" : "u";
+    var mark = v === "1" ? "✓ " : v === "m" ? "? " : v === "0" ? "✗ " : "· ";
+    html += "<span class='" + cls + "'>" + mark + label + "</span>";
+  }
+  return "<div class='chips'>" + html + "</div>";
+}
+function chr(v) { return v === "1" || v === "0" || v === "m" ? v : "-"; }
+function b64e(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function b64d(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) { s += "="; } return decodeURIComponent(escape(atob(s))); }
+function encode() {
+  var a = "", b = "", c = "", i;
+  for (i = 0; i < TESTS.length; i++) { a += chr(V[TESTS[i][0]]); }
+  for (i = 0; i < EVENTS.length; i++) { b += chr(E[EVENTS[i][0]]); }
+  for (i = 0; i < QUESTIONS.length; i++) { c += chr(A[QUESTIONS[i][0]]); }
+  return "2." + a + "." + b + "." + c + "." + b64e(JSON.stringify(X));
+}
+function decode(r) {
+  var p = r.split("."), out = { V: {}, E: {}, A: {}, X: {} }, i;
+  for (i = 0; i < TESTS.length; i++) { out.V[TESTS[i][0]] = (p[1] || "").charAt(i) || "-"; }
+  for (i = 0; i < EVENTS.length; i++) { out.E[EVENTS[i][0]] = (p[2] || "").charAt(i) || "-"; }
+  for (i = 0; i < QUESTIONS.length; i++) { out.A[QUESTIONS[i][0]] = (p[3] || "").charAt(i) || "-"; }
+  try { out.X = JSON.parse(b64d(p[4] || "")); } catch (e) { out.X = { error: "extras unreadable" }; }
+  return out;
+}
+function drawQR(text) {
+  try {
+    var q = makeQR(text), n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(560, innerWidth - 90) / n));
+    var c = $("qr"); c.width = c.height = n * px;
+    var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.fillStyle = "#000";
+    for (var r = 0; r < n; r++) { for (var k = 0; k < n; k++) { if (q.isDark(r, k)) { g.fillRect(k * px, r * px, px, px); } } }
+  } catch (e) { $("summary").textContent = "Code could not be drawn (" + e.message + "). Take a photo of the text instead."; }
+}
+var renderTimer = 0;
+function render() { clearTimeout(renderTimer); renderTimer = setTimeout(renderNow, 150); }
+function renderNow() {
+  $("auto").innerHTML = chips(TESTS, V);
+  var r = encode(), url = location.origin + location.pathname + "#r=" + r;
+  $("code").textContent = r;
+  drawQR(url);
+  var verdict = "Answer the questions as you go; the code updates by itself.";
+  if (E.played === "1" && (E.pickA === "1" || E.pickB === "1" || E.pickC === "1")) { verdict = "Files from this device open and play here."; }
+  else if (A.usb === "0") { verdict = "This browser cannot reach the USB stick."; }
+  if (E.wDel === "1") { verdict += " Files on the stick can be changed."; }
+  $("summary").textContent = verdict;
+}
+function ev(k, v) { E[k] = v ? "1" : "0"; render(); }
+function note(k, v) { X[k] = v; render(); }
+
+function runAuto() {
+  for (var i = 0; i < TESTS.length; i++) { try { V[TESTS[i][0]] = TESTS[i][3](); } catch (e) { V[TESTS[i][0]] = "0"; } }
+  X.ua = nav.userAgent;
+  X.scr = screen.width + "x" + screen.height + "@" + (window.devicePixelRatio || 1);
+  X.win = innerWidth + "x" + innerHeight;
+  X.tp = nav.maxTouchPoints || 0; X.cpu = nav.hardwareConcurrency || 0; X.mem = nav.deviceMemory || 0;
+  X.lang = nav.language || "";
+  try { if (nav.connection) { X.conn = (nav.connection.effectiveType || "") + "/" + (nav.connection.downlink || ""); } } catch (e) {}
+  try {   // does this browser remember things between visits (and after the car sleeps)?
+    var n = parseInt(localStorage.getItem("carTestVisits") || "0", 10) + 1;
+    localStorage.setItem("carTestVisits", String(n));
+    if (!localStorage.getItem("carTestFirst")) { localStorage.setItem("carTestFirst", new Date().toISOString().slice(0, 16)); }
+    X.visits = n; X.first = localStorage.getItem("carTestFirst");
+  } catch (e) { X.visits = -1; }
+  $("ua").textContent = X.ua + " · screen " + X.scr + " · window " + X.win + " · visit " + X.visits +
+                        (X.first ? " (first " + X.first + ")" : "");
+  window.addEventListener("beforeinstallprompt", function () { ev("inst", 1); });
+  try { if (window.speechSynthesis) {
+    var vv = function () { var c = speechSynthesis.getVoices().length; X.voices = c; ev("voices", c > 0); };
+    vv(); speechSynthesis.onvoiceschanged = vv; } } catch (e) {}
+}
+
+/* ---- 2. sound ---- */
+function toneUrl() {
+  var rate = 22050, n = rate * 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), i;
+  function str(o, s) { for (var j = 0; j < s.length; j++) { v.setUint8(o + j, s.charCodeAt(j)); } }
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+  for (i = 0; i < n; i++) { v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 440 * i / rate) * 9000 * Math.min(1, i / 2000, (n - i) / 2000), true); }
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+$("beep").onclick = function () {
+  try {
+    var a = new Audio(toneUrl()), p = a.play();
+    if (p && p.then) { p.then(function () { ev("tonePlay", 1); $("soundRes").textContent = "Tone playing…"; },
+                              function (e) { ev("tonePlay", 0); $("soundRes").textContent = "Tone blocked: " + e.name; }); }
+  } catch (e) { ev("tonePlay", 0); $("soundRes").textContent = "Tone failed: " + e.message; }
+};
+$("speak").onclick = function () {
+  try {
+    var u = new SpeechSynthesisUtterance("This is the car browser speaking.");
+    u.onerror = function (e) { $("soundRes").textContent = "Speech error: " + (e.error || "unknown"); };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    $("soundRes").textContent = "Speaking… (" + speechSynthesis.getVoices().length + " voices)";
+  } catch (e) { $("soundRes").textContent = "This browser cannot speak."; }
+};
+
+/* ---- 3 + 4. pick and play ---- */
+function setSongs(list, how) {
+  songs = [];
+  for (var i = 0; i < list.length; i++) { if (AV_EXT.test(list[i].name)) { songs.push(list[i]); } }
+  songs.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+  X.seen = list.length; X.media = songs.length;
+  E["pick" + how] = songs.length ? "1" : "0";
+  $("pickMsg").textContent = how + ": " + list.length + " file(s) seen, " + songs.length + " playable.";
+  $("pickMsg").className = songs.length ? "ok" : "warn";
+  var box = $("list"); box.innerHTML = "";
+  for (i = 0; i < songs.length && i < 200; i++) {
+    var d = document.createElement("div"); d.setAttribute("data-i", i); d.textContent = songs[i].name; box.appendChild(d);
+  }
+  $("prev").disabled = $("next").disabled = !songs.length;
+  if (songs.length) { load(0, false); }
+  render();
+}
+function show(file, name, autoplay) {
+  try { if (player.src) { URL.revokeObjectURL(player.src); } } catch (e) {}
+  player.src = URL.createObjectURL(file);
+  $("now").textContent = (index + 1) + " / " + songs.length + " · " + name + " · " + (file.size / 1048576).toFixed(1) + " MB";
+  try { if (nav.mediaSession && window.MediaMetadata) { nav.mediaSession.metadata = new MediaMetadata({ title: name, artist: "Car browser test" }); } } catch (e) {}
+  if (autoplay) { var p = player.play(); if (p && p.catch) { p.catch(function (e) { note("err", "play:" + e.name); }); } }
+}
+function load(i, autoplay) {
+  if (!songs.length) { return; }
+  index = (i + songs.length) % songs.length;
+  var s = songs[index];
+  if (s.file) { show(s.file, s.name, autoplay); return; }
+  if (s.handle && window.MODERN) {
+    window.MODERN.fileOf(s.handle).then(function (f) { s.file = f; show(f, s.name, autoplay); },
+      function (e) { $("now").textContent = "Could not open " + s.name + " (" + e.name + ")"; note("err", "open:" + e.name); });
+  }
+}
+$("next").onclick = function () { load(index + 1, true); };
+$("prev").onclick = function () { load(index - 1, true); };
+$("list").onclick = function (e) {
+  var i = e.target && e.target.getAttribute && e.target.getAttribute("data-i");
+  if (i !== null && i !== undefined && i !== "") { load(parseInt(i, 10), true); }
+};
+function fromInput(id, how) {
+  $(id).onchange = function () {
+    var list = [], f = this.files || [];
+    for (var i = 0; i < f.length; i++) { list.push({ name: f[i].name, file: f[i] }); }
+    setSongs(list, how);
+  };
+}
+fromInput("inDir", "B"); fromInput("inFiles", "C");
+$("pickDir").onclick = function () {
+  if (!window.MODERN || V.dir !== "1") { ev("pickA", 0); $("pickMsg").textContent = "A: this browser cannot do it."; $("pickMsg").className = "bad"; return; }
+  $("pickMsg").textContent = "A: waiting…";
+  window.MODERN.pickFolder().then(function (out) { setSongs(out, "A"); },
+    function (e) { ev("pickA", 0); note("errA", e.name); $("pickMsg").textContent = "A did not work (" + e.name + ")."; $("pickMsg").className = "bad"; });
+};
+player.addEventListener("playing", function () {
+  ev("played", 1);
+  if (songs[index] && VIDEO_EXT.test(songs[index].name) && player.videoWidth > 0) { ev("vplayed", 1); note("vsize", player.videoWidth + "x" + player.videoHeight); }
+});
+player.addEventListener("ended", function () { ev("ended", 1); load(index + 1, true); });
+player.addEventListener("error", function () { note("err", "media:" + (player.error ? player.error.code : "?")); });
+try {
+  nav.mediaSession.setActionHandler("nexttrack", function () { ev("mkey", 1); load(index + 1, true); });
+  nav.mediaSession.setActionHandler("previoustrack", function () { ev("mkey", 1); load(index - 1, true); });
+} catch (e) {}
+var hiddenPlaying = false;
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) { hiddenPlaying = !player.paused; }
+  else if (hiddenPlaying) { ev("bgPlay", !player.paused); }
+});
+$("full").onclick = function () {
+  try {
+    var f = player.requestFullscreen || player.webkitRequestFullscreen || player.webkitEnterFullscreen;
+    var p = f.call(player);
+    if (p && p.then) { p.then(function () { ev("fsOk", 1); }, function () { ev("fsOk", 0); }); } else { ev("fsOk", 1); }
+  } catch (e) { ev("fsOk", 0); }
+};
+
+/* ---- 5. write ---- */
+$("writeTest").onclick = function () {
+  if (!window.MODERN || V.dir !== "1") { ev("wCreate", 0); $("writeRes").textContent = "This browser cannot change files in a folder."; $("writeRes").className = "res bad"; return; }
+  $("writeRes").textContent = "Choose a folder on the USB stick and allow changes…"; $("writeRes").className = "res";
+  window.MODERN.writeTest(function (k, ok) { E[k] = ok ? "1" : "0"; }).then(function (msg) {
+    $("writeRes").textContent = msg; $("writeRes").className = "res " + (E.wDel === "1" ? "ok" : "warn"); render();
+  }, function (e) { note("errW", e.name); $("writeRes").textContent = "Write test stopped: " + e.name + "."; $("writeRes").className = "res bad"; });
+};
+$("saveTest").onclick = function () {
+  if (window.MODERN && V.sfp === "1") {
+    window.MODERN.saveFile().then(function () { ev("wSave", 1); $("writeRes").textContent = "Saved a file through the save window."; },
+      function (e) { ev("wSave", 0); $("writeRes").textContent = "Save window did not work (" + e.name + ")."; });
+    return;
+  }
+  try {   // old way: a download link
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["car browser test\n"], { type: "text/plain" }));
+    a.download = "_browser_test.txt"; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    note("dlTried", 1); $("writeRes").textContent = "Asked the browser to download a small file. Did a download appear? Delete it afterwards.";
+  } catch (e) { $("writeRes").textContent = "Download did not work."; }
+};
+
+/* ---- 6. keys and sensors ---- */
+var keys = [];
+function sawKey(name) {
+  if (!name || keys.indexOf(name) >= 0) { return; }
+  keys.push(name); if (keys.length > 12) { keys.shift(); }
+  X.keys = keys.join(","); $("keysRes").textContent = "Seen: " + keys.join(", "); render();
+}
+window.addEventListener("keydown", function (e) { sawKey(e.key || ("code" + e.keyCode)); });
+try {
+  var acts = ["play", "pause", "stop", "seekbackward", "seekforward"];
+  for (var ai = 0; ai < acts.length; ai++) { (function (a) { nav.mediaSession.setActionHandler(a, function () { E.mkey = "1"; sawKey("media:" + a);
+    if (a === "play") { player.play(); } if (a === "pause") { player.pause(); } }); })(acts[ai]); }
+} catch (e) {}
+window.addEventListener("gamepadconnected", function (e) { sawKey("gamepad:" + (e.gamepad && e.gamepad.id || "").slice(0, 20)); });
+$("geo").onclick = function () {
+  $("sensRes").textContent = "Asking for the position…";
+  try {
+    nav.geolocation.getCurrentPosition(function (p) {
+      E.geoOk = "1"; E.geoSpd = p.coords.speed !== null && p.coords.speed !== undefined ? "1" : "0";
+      X.geoAcc = Math.round(p.coords.accuracy || 0);       // accuracy only: the position itself is not stored
+      $("sensRes").textContent = "Position found, accurate to " + X.geoAcc + " m" + (E.geoSpd === "1" ? ", with speed." : ", no speed value."); render();
+    }, function (e) { ev("geoOk", 0); note("errG", e.code); $("sensRes").textContent = "No position (" + (e.message || e.code) + ")."; },
+    { enableHighAccuracy: true, timeout: 15000 });
+  } catch (e) { ev("geoOk", 0); $("sensRes").textContent = "This browser has no location."; }
+};
+$("wake").onclick = function () {
+  try { nav.wakeLock.request("screen").then(function () { ev("wlOk", 1); $("sensRes").textContent = "Screen will stay awake on this page."; },
+        function (e) { ev("wlOk", 0); $("sensRes").textContent = "Not allowed (" + e.name + ")."; }); }
+  catch (e) { ev("wlOk", 0); $("sensRes").textContent = "This browser cannot keep the screen awake."; }
+};
+$("motion").onclick = function () {
+  $("sensRes").textContent = "Listening for 3 seconds…";
+  function go() {
+    var o = false, m = false;
+    function oh(e) { if (e.alpha !== null || e.beta !== null) { o = true; } }
+    function mh(e) { var a = e.accelerationIncludingGravity; if (a && (a.x !== null || a.y !== null)) { m = true; } }
+    window.addEventListener("deviceorientation", oh); window.addEventListener("devicemotion", mh);
+    setTimeout(function () {
+      window.removeEventListener("deviceorientation", oh); window.removeEventListener("devicemotion", mh);
+      E.oriEv = o ? "1" : "0"; E.motEv = m ? "1" : "0";
+      $("sensRes").textContent = "Tilt: " + (o ? "yes" : "no") + " · motion: " + (m ? "yes" : "no"); render();
+    }, 3000);
+  }
+  try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) { DeviceMotionEvent.requestPermission().then(go, go); } else { go(); } }
+  catch (e) { go(); }
+};
+
+/* ---- 7. speed and internet ---- */
+$("bench").onclick = function () {
+  $("benchRes").textContent = "Measuring…";
+  setTimeout(function () {
+    var t0 = Date.now(), x = 0, i;
+    for (i = 0; i < 20000000; i++) { x = (x + i * i) % 1000003; }
+    X.js = Date.now() - t0;
+    var c = document.createElement("canvas"); c.width = 800; c.height = 400; var g = c.getContext("2d"), frames = 0, start = Date.now();
+    (function frame() {
+      for (var k = 0; k < 300; k++) { g.fillStyle = "hsl(" + ((frames * 7 + k) % 360) + ",70%,50%)"; g.fillRect((k * 37 + frames * 3) % 800, (k * 53) % 400, 40, 40); }
+      frames++;
+      if (Date.now() - start < 2000) { (window.requestAnimationFrame || setTimeout)(frame); }
+      else { X.fps = Math.round(frames / 2); $("benchRes").textContent = "Calculation " + X.js + " ms (lower is faster) · drawing " + X.fps + " frames per second."; render(); }
+    })();
+  }, 50);
+};
+$("net").onclick = function () {
+  $("benchRes").textContent = "Asking github.com…";
+  var t0 = Date.now();
+  try {
+    fetch("https://api.github.com/zen", { cache: "no-store" }).then(function (r) {
+      X.netMs = Date.now() - t0; ev("netOk", r.ok); $("benchRes").textContent = r.ok ? "Internet works from this page (" + X.netMs + " ms)." : "Answer " + r.status + ".";
+    }, function (e) { ev("netOk", 0); $("benchRes").textContent = "Blocked or offline (" + e.name + ")."; });
+  } catch (e) { ev("netOk", 0); $("benchRes").textContent = "This browser cannot make the request."; }
+};
+
+/* ---- questions ---- */
+var qb = document.querySelectorAll("button[data-q]");
+for (var qi = 0; qi < qb.length; qi++) {
+  qb[qi].onclick = function () {
+    var q = this.getAttribute("data-q"); A[q] = this.getAttribute("data-v");
+    var all = document.querySelectorAll("button[data-q='" + q + "']");
+    for (var j = 0; j < all.length; j++) { all[j].className = all[j] === this ? "sel" : ""; }
+    render();
+  };
+}
+
+/* ---- report view ---- */
+function reportText(d) {
+  var lines = ["CAR BROWSER TEST REPORT", ""], i, group = "";
+  function mark(v) { return v === "1" ? "yes" : v === "0" ? "NO" : v === "m" ? "maybe" : "not tested"; }
+  for (i = 0; i < TESTS.length; i++) {
+    if (TESTS[i][1] !== group) { group = TESTS[i][1]; lines.push("", "[" + group + "]"); }
+    lines.push("  " + TESTS[i][2] + ": " + mark(d.V[TESTS[i][0]]));
+  }
+  lines.push("", "[What happened]");
+  for (i = 0; i < EVENTS.length; i++) { lines.push("  " + EVENTS[i][1] + ": " + mark(d.E[EVENTS[i][0]])); }
+  lines.push("", "[Your answers]");
+  for (i = 0; i < QUESTIONS.length; i++) { lines.push("  " + QUESTIONS[i][1] + ": " + mark(d.A[QUESTIONS[i][0]])); }
+  lines.push("", "[Values]");
+  for (var k in d.X) { if (Object.prototype.hasOwnProperty.call(d.X, k)) { lines.push("  " + k + ": " + d.X[k]); } }
+  return lines.join("\n");
+}
+function showReport(r) {
+  var d = decode(r);
+  $("testView").className = "hide"; $("reportView").className = "";
+  $("reportText").value = reportText(d) + "\n\nraw: " + r;
+  $("reportChips").innerHTML = chips(TESTS, d.V) + "<h3>What happened</h3>" + chips(EVENTS, d.E) + "<h3>Answers</h3>" + chips(QUESTIONS, d.A);
+  $("copy").onclick = function () {
+    var ta = $("reportText"); ta.select();
+    try { if (nav.clipboard && nav.clipboard.writeText) { nav.clipboard.writeText(ta.value); } else { document.execCommand("copy"); } $("copied").textContent = "Copied"; }
+    catch (e) { $("copied").textContent = "Select the text and copy it by hand"; }
+  };
+  if (nav.share) { $("share").className = ""; $("share").onclick = function () { nav.share({ title: "Car browser test", text: $("reportText").value }); }; }
+}
+
+var m = /[#&]r=([^&]+)/.exec(location.hash);
+if (m) { showReport(m[1]); }
+else { runAuto(); renderNow(); }
+</script>
+<script>
+/* Modern part: needs async functions. If this block fails to load, the core above still reports. */
+window.MODERN = (function () {
+  async function walk(dir, out, depth) {
+    for await (const entry of dir.values()) {
+      if (out.length >= 5000) { return; }
+      if (entry.kind === "file") { out.push({ name: entry.name, handle: entry }); }
+      else if (depth < 6) { await walk(entry, out, depth + 1); }
+    }
+  }
+  return {
+    fileOf: function (h) { return h.getFile(); },
+    pickFolder: async function () {
+      const dir = await window.showDirectoryPicker({ mode: "read" });
+      const out = []; await walk(dir, out, 0); return out;
+    },
+    writeTest: async function (set) {
+      const name = "_browser_test.txt", renamed = "_browser_test_renamed.txt", text = "car browser test " + Date.now();
+      const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+      const steps = [];
+      let h;
+      try { h = await dir.getFileHandle(name, { create: true }); const w = await h.createWritable(); await w.write(text); await w.close(); set("wCreate", true); steps.push("create ✓"); }
+      catch (e) { set("wCreate", false); return "Could not create a file there (" + e.name + "). The stick is read-only for this browser."; }
+      try { const back = await (await h.getFile()).text(); set("wRead", back === text); steps.push(back === text ? "read ✓" : "read ✗"); }
+      catch (e) { set("wRead", false); steps.push("read ✗"); }
+      let last = name;
+      try { if (!h.move) { throw new Error("no move"); } await h.move(renamed); set("wMove", true); steps.push("rename ✓"); last = renamed; }
+      catch (e) { set("wMove", false); steps.push("rename ✗"); }
+      try { await dir.removeEntry(last); set("wDel", true); steps.push("delete ✓"); }
+      catch (e) { set("wDel", false); steps.push("delete ✗ (please remove " + last + " by hand)"); }
+      return steps.join(" · ");
+    },
+    saveFile: async function () {
+      const h = await window.showSaveFilePicker({ suggestedName: "_browser_test.txt" });
+      const w = await h.createWritable(); await w.write("car browser test\n"); await w.close();
+    }
+  };
+})();
+</script>
+<script>
+/* The modern block loads after the first pass, so refresh that one answer. */
+if (!/[#&]r=/.test(location.hash)) { V.asy = window.MODERN ? "1" : "0"; if (navigator.storage && navigator.storage.estimate) {
+  navigator.storage.estimate().then(function (e) { X.quotaMB = Math.round((e.quota || 0) / 1048576); render(); }, function () {}); }
+  if (navigator.storage && navigator.storage.persisted) { navigator.storage.persisted().then(function (p) { E.persOk = p ? "1" : "0"; render(); }, function () {}); }
+  try { navigator.mediaDevices.enumerateDevices().then(function (d) { var c = 0, mi = 0; for (var i = 0; i < d.length; i++) { if (d[i].kind === "videoinput") { c++; } if (d[i].kind === "audioinput") { mi++; } }
+    X.cams = c; X.mics = mi; render(); }, function () {}); } catch (e) {}
+  render(); }
+</script>
+</body>
+</html>
