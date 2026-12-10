@@ -1,0 +1,26 @@
+# music
+
+A music player that runs in any modern browser (phone, computer, car screen). Songs are copied into the browser's own storage, so they play without internet. Nothing is uploaded anywhere.
+
+| File | What it does |
+|---|---|
+| `index.html`, `app.css` | The page: library list, player bar, dialogs. Large touch targets, dark. |
+| `app.js` | Page logic: draws only the visible rows, adds songs, plays them, remembers settings and the last position. |
+| `db.js` | Storage. Song details and cover thumbnails in IndexedDB; audio in the browser's private file store, or IndexedDB where that cannot be written. |
+| `tags.js` | Reads title, artist, album, year, genre and cover from MP3 (ID3v2.2 to 2.4), M4A and FLAC. Falls back to the file name. |
+| `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
+| `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
+| `dev/` | Checks run with Node: `node music/dev/test_library.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
+
+## Using it
+
+- **Add songs**: choose files or a folder, or drop files on the page (computer). Songs already in the library (same artist and title) are skipped.
+- **Play**: tap a song; the list as shown becomes the play order. Shuffle, repeat (off, all, one), previous, next, seek. The heart marks favourites; the heart in the top bar shows only those. The ⋮ menu has *Play next* and *Remove from this browser*.
+- **Search** matches every word against title, artist and album. **Sort** by recently added, title, artist, album or most played.
+- The last song and position come back (paused) on the next visit.
+
+## Limits
+
+- A browser that cannot open files (some car screens) cannot add songs yet; receiving songs from another device is the next step.
+- The library lives in one browser on one device. Clearing the browser's site data removes it.
+- OGG and Opus files play where the browser supports them, but their tags are not read (the file name is used).

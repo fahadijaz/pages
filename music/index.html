@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Music</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#10141a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Music</h1>
+    <div class="search">
+      <input id="search" type="search" placeholder="Search title, artist, album" autocomplete="off" aria-label="Search">
+    </div>
+    <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
+    <button id="add" class="primary">Add songs</button>
+  </div>
+  <div class="bar sub">
+    <span id="count">Loading…</span>
+    <label class="sort">Sort
+      <select id="sort" aria-label="Sort by"></select>
+    </label>
+  </div>
+</header>
+
+<main id="scroller" tabindex="-1">
+  <div id="rows"></div>
+  <div id="empty" class="hide">
+    <h2>No songs here yet</h2>
+    <p>Songs you add are copied into this browser and play without internet.</p>
+    <button id="addEmpty" class="primary big">Add songs</button>
+  </div>
+</main>
+
+<footer id="player" class="idle">
+  <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
+  <div class="now">
+    <img id="npCover" alt="" hidden>
+    <div class="npText">
+      <div id="npTitle">Nothing playing</div>
+      <div id="npArtist"></div>
+    </div>
+    <div id="npTime">0:00 / 0:00</div>
+  </div>
+  <div class="controls">
+    <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
+    <button id="prev" class="icon" aria-label="Previous" title="Previous"></button>
+    <button id="play" class="icon main" aria-label="Play" title="Play or pause"></button>
+    <button id="next" class="icon" aria-label="Next" title="Next"></button>
+    <button id="repeat" class="icon" aria-label="Repeat" title="Repeat"></button>
+  </div>
+</footer>
+
+<dialog id="addDialog">
+  <h2>Add songs</h2>
+  <p>Songs are copied into this browser, so they keep playing offline. The originals are not changed.</p>
+  <div class="choices">
+    <button id="pickFiles" class="primary big">Choose songs</button>
+    <button id="pickFolder" class="big">Choose a folder</button>
+  </div>
+  <input id="inFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.flac,.ogg,.opus,.wav,.aac" hidden>
+  <input id="inFolder" type="file" webkitdirectory multiple hidden>
+  <label class="line">File names without tags are read as
+    <select id="nameOrder">
+      <option value="title-artist">Title - Artist</option>
+      <option value="artist-title">Artist - Title</option>
+    </select>
+  </label>
+  <p id="addStatus" class="status" role="status"></p>
+  <progress id="addProgress" value="0" max="1" hidden></progress>
+  <p class="dim" id="addHint">On a computer you can also drop files anywhere on this page.
+     If nothing opens on this screen, it cannot read files; sending songs from another device comes next.</p>
+  <div class="actions"><button id="addClose">Close</button></div>
+</dialog>
+
+<dialog id="songDialog">
+  <h2 id="sdTitle"></h2>
+  <p id="sdInfo" class="dim"></p>
+  <div class="choices column">
+    <button id="sdNext" class="big">Play next</button>
+    <button id="sdRemove" class="big danger">Remove from this browser</button>
+  </div>
+  <div class="actions"><button id="sdClose">Close</button></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<audio id="audio" preload="auto"></audio>
+<script type="module" src="app.js"></script>
+</body>
+</html>
