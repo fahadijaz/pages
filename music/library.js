@@ -4,7 +4,7 @@ export const SORTS = { added: "Recently added", played: "Recently played", title
 
 // Letters that do not split into a base letter plus an accent, so "oyne" still finds "Øyne".
 const PLAIN = { "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "đ": "d", "ð": "d", "ł": "l", "þ": "th", "ı": "i" };
-const fold = (s) => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[øæœßđðłþı]/g, (c) => PLAIN[c]);
+export const fold = (s) => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[øæœßđðłþı]/g, (c) => PLAIN[c]);
 
 /** Key used to spot the same song added twice. */
 export function songKey(artist, title) {

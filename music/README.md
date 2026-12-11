@@ -51,6 +51,12 @@ Sign-in lasts about an hour; the page then signs in again by itself (a short tri
 
 The ShazamDownloader repository serves this same page from the PC (`python webserver.py`, a copy in `web/player/`). The page then notices the PC (it answers `api/info`) and shows the PC's music folder instead of the browser's own library, sharing favourites, play counts and languages with the desktop app. On the PC, Find music also has **Links** (paste playlists, albums or song links and tick the tracks to get) and **Shazam CSV** (get the songs the CSV still lacks; the CSV's status column is filled in as they finish). A browser on the PC itself also gets **Library tools** (wrench): import songs from any folder or a whole drive, move duplicate files aside, and replace low-quality songs with better copies. Keep the two copies the same.
 
+## Lyrics and look
+
+The lines button next to the time shows the song's lyrics from LRCLIB; timed lyrics follow the song and a tap on a line jumps there. Settings → *Look* chooses *Auto* (the device's day or night setting), *Night* or *Day*.
+
+The page follows these rules: one skip link to the songs, tabs and dialogs work with the keyboard (arrows, Home, End, Esc), scrolling inside a list or dialog does not move the page behind it, buttons are at least 44 px on touch screens, notches and home bars are kept clear, a favourite is shown at once and put back if it could not be saved, and animations stop when the device asks for reduced motion.
+
 ## Limits
 
 - A browser that cannot open files (some car screens) cannot add songs yet; receiving songs from another device is the next step.

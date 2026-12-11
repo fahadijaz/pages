@@ -9,8 +9,10 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
+<script>try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 </head>
 <body>
+<a class="skip" href="#scroller">Skip to the songs</a>
 <header>
   <div class="bar">
     <h1>Music</h1>
@@ -40,7 +42,7 @@
   </div>
 </header>
 
-<main id="scroller" tabindex="-1">
+<main id="scroller" tabindex="-1" aria-label="Songs">
   <div id="rows"></div>
   <div id="empty" class="hide">
     <h2 id="emptyTitle">No songs here yet</h2>
@@ -49,6 +51,13 @@
       <button id="emptySettings" class="big">Use Google Drive</button></div>
   </div>
 </main>
+
+<section id="lyricsPanel" class="hide" tabindex="0" role="region" aria-label="Lyrics">
+  <div class="lyrHead"><b id="lyrTitle"></b><button id="lyrClose" class="icon" aria-label="Close the lyrics" title="Close the lyrics">✕</button></div>
+  <p id="lyrStatus" class="dim" role="status"></p>
+  <div id="lyrLines"></div>
+  <p class="dim lyrCredit">Lyrics from LRCLIB. Tap a line to jump there.</p>
+</section>
 
 <footer id="player" class="idle">
   <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
@@ -59,6 +68,7 @@
       <div id="npArtist"></div>
     </div>
     <div id="npTime">0:00 / 0:00</div>
+    <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics"></button>
   </div>
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
@@ -114,11 +124,24 @@
     <button id="sdAddTo" class="big">Add to playlist</button>
     <button id="sdArtist" class="big">More by this artist</button>
     <button id="sdLang" class="big">Change language</button>
+    <button id="sdEdit" class="big hide">Edit name and tags</button>
     <button id="sdTake" class="big hide">Remove from this playlist</button>
     <button id="sdKeep" class="big hide">Keep on this device</button>
     <button id="sdRemove" class="big danger">Remove from this browser</button>
   </div>
   <div class="actions"><button id="sdClose">Close</button></div>
+</dialog>
+
+<dialog id="editDialog">
+  <h2>Edit name and tags</h2>
+  <p class="dim">The file is renamed to match, in your usual name order. Favourites, plays and language stay with the song.</p>
+  <label class="line">Artist <input id="edArtist" type="text" autocomplete="off"></label>
+  <label class="line">Title <input id="edTitle" type="text" autocomplete="off"></label>
+  <label class="line">Album <input id="edAlbum" type="text" autocomplete="off"></label>
+  <label class="line">Year <input id="edYear" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+  <label class="line">Genre <input id="edGenre" type="text" autocomplete="off"></label>
+  <p id="edStatus" class="status" role="status"></p>
+  <div class="actions"><button id="edClose">Cancel</button><button id="edSave" class="primary">Save</button></div>
 </dialog>
 
 <dialog id="langDialog">
@@ -133,6 +156,11 @@
 </dialog>
 
 <dialog id="setDialog" class="wide">
+  <fieldset class="look"><legend>Look</legend>
+    <label><input type="radio" name="theme" value="auto"> Auto (follows this device)</label>
+    <label><input type="radio" name="theme" value="dark"> Night</label>
+    <label><input type="radio" name="theme" value="light"> Day</label>
+  </fieldset>
   <h2>Where your music is</h2>
 
   <div id="setPc" class="hide">
@@ -210,10 +238,14 @@
 
 <dialog id="toolsDialog" class="wide">
   <h2>Library tools</h2>
-  <div class="bar tabs">
-    <button id="tTabImport" aria-pressed="true">Import songs</button>
-    <button id="tTabDup" aria-pressed="false">Duplicates</button>
-    <button id="tTabLow" aria-pressed="false">Low quality</button>
+  <div class="bar tabs" role="tablist" aria-label="Library tools">
+    <button id="tTabImport" role="tab">Import songs</button>
+    <button id="tTabWatch" role="tab">Watched folders</button>
+    <button id="tTabFollow" role="tab">Followed links</button>
+    <button id="tTabDup" role="tab">Duplicates</button>
+    <button id="tTabLow" role="tab">Low quality</button>
+    <button id="tTabCovers" role="tab">Covers</button>
+    <button id="tTabExport" role="tab">Export</button>
   </div>
   <div id="tImportBox">
     <p class="dim">Copies songs from another folder, or from anywhere on this PC, into your library. Nothing there is moved or changed.</p>
@@ -227,10 +259,36 @@
     <p class="dim">Finds songs below the bitrate limit, or that sound converted from a low-quality copy. Ticked songs are downloaded again; the old file is kept in _replaced in the music folder and comes back if the download fails.</p>
     <div class="bar"><button id="tLowScan" class="primary">Check my songs</button></div>
   </div>
+  <div id="tWatchBox" class="hide">
+    <p class="dim">New songs that appear in these folders (for example your phone's sync folder) are imported with the suggested action: copied in, or a better copy is fetched.</p>
+    <label class="line">Folder <input id="tWatchIn" type="text" autocomplete="off" placeholder="Paste a folder path"><button id="tWatchAdd">Watch it</button></label>
+    <label class="check"><input id="tWatchAuto" type="checkbox"> Check by itself while the player server runs (every hour)</label>
+    <div class="bar"><button id="tWatchCheck" class="primary">Check now</button></div>
+  </div>
+  <div id="tFollowBox" class="hide">
+    <p class="dim">New songs in followed playlists, albums and channels are fetched. Songs you already have, or deleted, are not fetched again.</p>
+    <label class="line">Link <input id="tFollowIn" type="url" autocomplete="off" placeholder="Playlist, album or channel link"><button id="tFollowAdd">Follow</button></label>
+    <label class="check"><input id="tFollowCatch" type="checkbox"> Also get the songs already in it</label>
+    <label class="check"><input id="tFollowAuto" type="checkbox"> Check by itself once a day while the player server runs</label>
+    <div class="bar"><button id="tFollowCheck" class="primary">Check now</button></div>
+  </div>
+  <div id="tCoversBox" class="hide">
+    <p class="dim">Looks songs up in the music catalogue and writes the cover, album, genre and year into the files (MP3 and M4A). Songs already handled are remembered and skipped next time.</p>
+    <div class="choices column"><button id="tCoversMissing" class="big primary">Fill in missing covers and album info</button>
+      <button id="tCoversUpgrade" class="big">Replace covers with square album art</button></div>
+  </div>
+  <div id="tExportBox" class="hide">
+    <p class="dim">Copies songs to a folder, for example a USB stick for the car. Your library is not changed.</p>
+    <label class="line">Songs <select id="tExpWhat"></select></label>
+    <label class="line">To folder <input id="tExpDest" type="text" autocomplete="off" placeholder="Paste a folder path, for example E:\Music"></label>
+    <label class="line">File names <select id="tExpNames"><option value="keep">Keep as they are</option><option value="title_artist">Title - Artist</option><option value="artist_title">Artist - Title</option></select></label>
+    <fieldset class="strip"><legend>Remove from the copies</legend><div id="tExpStrip"></div></fieldset>
+    <div class="bar"><button id="tExpGo" class="primary">Export</button></div>
+  </div>
   <div id="tProgress" class="hide"><progress id="tBar" max="1" value="0"></progress> <button id="tStop">Stop</button></div>
   <p id="tStatus" class="status" role="status"></p>
   <div id="tFilters" class="bar tabs hide"></div>
-  <div id="tList" class="flist"></div>
+  <div id="tList" class="flist" tabindex="0" role="region" aria-label="Results"></div>
   <div class="actions"><button id="tClose">Close</button><button id="tGo" class="primary hide"></button></div>
 </dialog>
 
@@ -241,14 +299,14 @@
     <select id="fKind" aria-label="Search in"></select>
     <button id="fGo" class="primary">Search</button>
   </div>
-  <div class="bar tabs">
-    <button id="fTabResults" aria-pressed="true">Results</button>
-    <button id="fTabTop" aria-pressed="false">Top songs</button>
-    <select id="fCountry" aria-label="Country for top songs"></select>
-    <button id="fTabLinks" aria-pressed="false" class="pcOnly hide">Links</button>
-    <button id="fTabCsv" aria-pressed="false" class="pcOnly hide">Shazam CSV</button>
-    <button id="fTabReq" aria-pressed="false">Requests <span id="fReqN"></span></button>
+  <div class="bar tabs" role="tablist" aria-label="Find music">
+    <button id="fTabResults" role="tab">Results</button>
+    <button id="fTabTop" role="tab">Top songs</button>
+    <button id="fTabLinks" role="tab" class="pcOnly hide">Links</button>
+    <button id="fTabCsv" role="tab" class="pcOnly hide">Shazam CSV</button>
+    <button id="fTabReq" role="tab">Requests <span id="fReqN"></span></button>
   </div>
+  <div class="bar"><select id="fCountry" aria-label="Country for top songs"></select></div>
   <div id="fLinksBox" class="hide">
     <textarea id="fLinks" rows="4" placeholder="Paste links or song names, one per line: YouTube videos, playlists and albums, SoundCloud, Bandcamp, Spotify or Apple Music links, or Artist - Title"></textarea>
     <div class="bar"><button id="fLinksGo" class="primary">Find tracks</button><button id="fLinksGet" class="hide">Get selected</button>
@@ -260,7 +318,7 @@
     <div class="bar"><button id="fCsvRun" class="primary">Get missing songs</button></div>
   </div>
   <p id="fStatus" class="status" role="status"></p>
-  <div id="fList" class="flist"></div>
+  <div id="fList" class="flist" tabindex="0" role="region" aria-label="Results"></div>
   <div class="actions"><button id="fClose">Close</button></div>
 </dialog>
 

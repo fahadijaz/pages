@@ -184,7 +184,8 @@ export function classify(artist, title, given = "", profile = null) {
   return languages.length ? { languages, source: "artist profile" } : { languages: [], source: "" };
 }
 
-const CHIP_COLORS = ["#2dd4bf", "#f472b6", "#fbbf24", "#60a5fa", "#a78bfa", "#34d399", "#fb923c", "#f87171", "#22d3ee", "#c084fc"];
+/** Language chip colours: CSS variables, so day and night themes each use shades that read well on their background. */
+export const CHIP_COLORS = Array.from({ length: 10 }, (_, i) => `var(--lang${i})`);
 /** A stable colour for a language name. */
 export function colorFor(name) {
   let h = 0;

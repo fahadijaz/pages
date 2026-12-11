@@ -6,6 +6,7 @@ import { readTags, fromFileName } from "./tags.js";
 import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
 import { SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
+import { lrclibUrls, fromLrclib, lyricIndex } from "./lyrics.js";
 import { Drive, PLAYER_DIR, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
@@ -28,8 +29,26 @@ const ICON = {
   lists: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2A3 3 0 1018 22a3 3 0 002-2.8V13h3v-2z",
   gear: "M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z",
   tools: "M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z",
+  lyrics: "M4 5h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm14-4v6.2A3 3 0 1019 18V11h3V9z",
   find: "M11 4a7 7 0 015.6 11.2l4.1 4.1-1.4 1.4-4.1-4.1A7 7 0 1111 4zm0 2a5 5 0 100 10 5 5 0 000-10zm-1 2h2v2h2v2h-2v2h-2v-2H8v-2h2z",
 };
+/** Tabs (WAI-ARIA tabs pattern): aria-selected, one tab in the Tab order, arrow keys, Home and End move between tabs. */
+function selectTab(ids, chosen) {
+  for (const id of ids) {
+    const on = id === chosen;
+    $(id).setAttribute("aria-selected", String(on)); $(id).tabIndex = on ? 0 : -1;
+  }
+}
+document.addEventListener("keydown", (e) => {
+  const tab = e.target.closest && e.target.closest('[role="tab"]'); if (!tab) return;
+  const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')].filter((t) => !t.classList.contains("hide"));
+  const i = tabs.indexOf(tab);
+  const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  const next = tabs[(to + tabs.length) % tabs.length]; next.focus(); next.click();
+});
+const reducedMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
 
 const state = {
@@ -517,9 +536,11 @@ $("atCreate").onclick = async () => {
 };
 
 // ---------- favourites and the song menu ----------
-async function toggleFav(song) {
-  if (!(await change(song, { fav: !song.fav }))) return;
-  if (state.favOnly) refresh(false); else draw(true);
+async function toggleFav(song) {            // shown at once; put back if it could not be saved
+  const was = !!song.fav;
+  song.fav = !was; draw(true);
+  if (!(await change(song, { fav: !was }))) { song.fav = was; draw(true); return; }
+  if (state.favOnly) refresh(false);
 }
 function openSongMenu(song) {
   state.menuFor = song.id;
@@ -530,10 +551,32 @@ function openSongMenu(song) {
   $("sdTake").classList.toggle("hide", !currentList());
   $("sdRemove").classList.toggle("hide", source !== local);
   $("sdKeep").classList.toggle("hide", source !== drive);
+  $("sdEdit").classList.toggle("hide", source !== desktop);
   $("sdKeep").textContent = kept.has(song.id) ? "Remove the copy on this device" : "Keep on this device";
   $("songDialog").showModal();
 }
 $("sdClose").onclick = () => $("songDialog").close();
+$("sdEdit").onclick = () => {
+  const song = state.byId.get(state.menuFor); $("songDialog").close(); if (!song) return;
+  for (const [id, k] of [["edArtist", "artist"], ["edTitle", "title"], ["edAlbum", "album"], ["edYear", "year"], ["edGenre", "genre"]]) $(id).value = song[k] || "";
+  $("edStatus").textContent = ""; $("editDialog").showModal(); $("edTitle").focus();
+};
+$("edClose").onclick = () => $("editDialog").close();
+$("edSave").onclick = async () => {
+  const sid = state.menuFor, body = {};
+  for (const [id, k] of [["edArtist", "artist"], ["edTitle", "title"], ["edAlbum", "album"], ["edYear", "year"], ["edGenre", "genre"]]) body[k] = $(id).value.trim();
+  if (!body.artist || !body.title) { $("edStatus").textContent = "Artist and title are needed."; return; }
+  $("edSave").disabled = true; $("edStatus").textContent = "Saving…";
+  try {
+    const song = await postJson("api/song/" + encodeURIComponent(sid) + "/edit", body);
+    $("editDialog").close(); toast("Saved: " + song.title);
+    const playing = state.current === sid;
+    await reload();
+    if (playing) state.current = song.id;
+    lyrics.forSong = "";
+  } catch (e) { $("edStatus").textContent = e.message; }
+  $("edSave").disabled = false;
+};
 $("sdNext").onclick = () => {
   const id = state.menuFor; $("songDialog").close();
   if (!state.current) { startFrom(id); return; }
@@ -634,6 +677,7 @@ function togglePlay() {
 }
 async function showNowPlaying(song) {
   $("player").classList.remove("idle");
+  if (lyrics.open) showLyrics();
   $("npTitle").textContent = song.title; $("npArtist").textContent = song.artist || "Unknown artist";
   const url = await source.coverUrl(song);
   $("npCover").hidden = true;
@@ -942,8 +986,9 @@ function csvRow(r) {
   return row;
 }
 function renderFind() {
-  for (const [id, tab] of [["fTabResults", "results"], ["fTabTop", "top"], ["fTabLinks", "links"], ["fTabCsv", "csv"], ["fTabReq", "requests"]]) $(id).setAttribute("aria-pressed", String(find.tab === tab));
-  $("fCountry").classList.toggle("hide", find.tab !== "top" && find.tab !== "results");
+  const fTabs = { results: "fTabResults", top: "fTabTop", links: "fTabLinks", csv: "fTabCsv", requests: "fTabReq" };
+  selectTab(Object.values(fTabs), fTabs[find.tab]);
+  $("fCountry").parentElement.classList.toggle("hide", find.tab !== "top" && find.tab !== "results");
   for (const el of document.querySelectorAll(".pcOnly")) el.classList.toggle("hide", !find.canCollect);
   $("fLinksBox").classList.toggle("hide", find.tab !== "links"); $("fCsvBox").classList.toggle("hide", find.tab !== "csv");
   $("fQuery").closest(".bar").classList.toggle("hide", find.tab === "links" || find.tab === "csv");
@@ -1069,7 +1114,96 @@ $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", 
 $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
 
+// ---------- day and night look ----------
+const THEME_BG = { dark: "#0f141a", light: "#f5f7fa" };
+function applyTheme(choice) {
+  const root = document.documentElement;
+  if (choice === "light" || choice === "dark") root.dataset.theme = choice; else delete root.dataset.theme;
+  const shown = choice === "light" || choice === "dark" ? choice : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  document.querySelector('meta[name="theme-color"]').content = THEME_BG[shown];
+  for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === (choice || "auto");
+}
+function savedTheme() { try { return localStorage.getItem("theme") || "auto"; } catch (e) { return "auto"; } }
+for (const r of document.querySelectorAll('input[name="theme"]')) {
+  r.onchange = () => { try { localStorage.setItem("theme", r.value); } catch (e) { /* kept for this visit only */ } applyTheme(r.value); };
+}
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyTheme(savedTheme()));
+applyTheme(savedTheme());
+
+// ---------- lyrics ----------
+const LYRICS_RETRY_MS = 86400000;           // a song without lyrics is looked up again after a day
+const LYRICS_HOLD_MS = 5000;                // after the user scrolls the lyrics, they are not moved for this long
+const lyrics = { open: false, forSong: "", data: null, at: -2, held: 0 };
+async function lyricsFor(song) {
+  const key = "lyr:" + songKey(song.artist, song.title);
+  const known = await settings.get(key, null);
+  if (known && (known.synced || known.plain || Date.now() - known.at < LYRICS_RETRY_MS)) return known.synced || known.plain ? known : null;
+  let found = null, reached = false;
+  for (const url of lrclibUrls(song.artist, song.title, song.album, song.duration || player.duration || 0)) {
+    try {
+      const r = await fetch(url);
+      reached = true;
+      if (!r.ok) continue;
+      found = fromLrclib(await r.json(), song.artist, song.title);
+      if (found) break;
+    } catch (e) { break; }                  // offline, or this browser cannot reach the service
+  }
+  if (!found && !reached && source === desktop) {
+    try {
+      const q = new URLSearchParams({ artist: song.artist || "", title: song.title, album: song.album || "", duration: String(song.duration || 0) });
+      found = fromLrclib(await (await fetch("api/lyrics?" + q)).json(), song.artist, song.title); reached = true;
+    } catch (e) { /* not reachable either */ }
+  }
+  if (reached) await settings.set(key, found ? { ...found, at: Date.now() } : { at: Date.now() });
+  if (!reached) throw new Error("no internet connection");
+  return found;
+}
+async function showLyrics() {
+  const song = state.byId.get(state.current);
+  $("lyrTitle").textContent = song ? `${song.title}${song.artist ? " · " + song.artist : ""}` : "";
+  if (!song) { $("lyrStatus").textContent = "Play a song to see its lyrics."; $("lyrLines").replaceChildren(); return; }
+  if (lyrics.forSong === song.id) return;
+  lyrics.forSong = song.id; lyrics.data = null; lyrics.at = -2;
+  $("lyrLines").replaceChildren(); $("lyrStatus").textContent = "Looking for the lyrics…";
+  let data;
+  try { data = await lyricsFor(song); } catch (e) { $("lyrStatus").textContent = "Lyrics need an internet connection."; lyrics.forSong = ""; return; }
+  if (lyrics.forSong !== song.id) return;               // the song changed meanwhile
+  lyrics.data = data;
+  if (!data) { $("lyrStatus").textContent = "No lyrics found for this song."; return; }
+  $("lyrStatus").textContent = data.synced.length ? "" : "These lyrics are not timed.";
+  const box = $("lyrLines"); box.classList.toggle("plain", !data.synced.length);
+  box.replaceChildren(...(data.synced.length ? data.synced : data.plain.split("\n").map((l) => [null, l])).map(([t, l]) => {
+    const p = document.createElement("p"); p.textContent = l || "♪";
+    if (t !== null) { p.dataset.t = t; p.onclick = () => { player.currentTime = t; lyrics.held = 0; }; }
+    return p;
+  }));
+  followLyrics(true);
+}
+function followLyrics(force) {
+  if (!lyrics.open || !lyrics.data || !lyrics.data.synced.length) return;
+  const i = lyricIndex(lyrics.data.synced, player.currentTime || 0);
+  if (i === lyrics.at && !force) return;
+  const lines = $("lyrLines").children;
+  if (lines[lyrics.at]) lines[lyrics.at].classList.remove("cur");
+  lyrics.at = i;
+  const now = lines[Math.max(0, i)];
+  if (i >= 0 && now) now.classList.add("cur");
+  if (now && Date.now() - lyrics.held > LYRICS_HOLD_MS) now.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+}
+for (const ev of ["wheel", "pointerdown", "keydown"]) $("lyricsPanel").addEventListener(ev, () => { lyrics.held = Date.now(); }, { passive: true });
+function setLyricsOpen(open) {
+  lyrics.open = open; document.body.classList.toggle("lyrics", open);
+  $("lyricsPanel").classList.toggle("hide", !open); $("lyricsBtn").setAttribute("aria-pressed", String(open));
+  if (open) { showLyrics(); $("lyricsPanel").focus({ preventScroll: true }); } else $("lyricsBtn").focus({ preventScroll: true });
+}
+$("lyricsBtn").onclick = () => setLyricsOpen(!lyrics.open);
+$("lyrClose").onclick = () => setLyricsOpen(false);
+$("lyricsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") setLyricsOpen(false); });
+player.addEventListener("timeupdate", () => followLyrics(false));
+
 // ---------- library tools on the PC: import, duplicates, low quality ----------
+const TOOL_TABS = { import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", covers: "tTabCovers", export: "tTabExport" };
+const TOOL_BOXES = { import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", covers: "tCoversBox", export: "tExportBox" };
 const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
 const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
                 filter: "all", dups: [], keep: new Map(), low: [], lowPick: new Set() };
@@ -1081,9 +1215,12 @@ async function postJson(url, body) {
 }
 function toolsTab(tab) {
   tools.tab = tab;
-  for (const [id, t] of [["tTabImport", "import"], ["tTabDup", "dup"], ["tTabLow", "low"]]) $(id).setAttribute("aria-pressed", String(tools.tab === t));
-  $("tImportBox").classList.toggle("hide", tab !== "import"); $("tLowBox").classList.toggle("hide", tab !== "low");
+  selectTab(Object.values(TOOL_TABS), TOOL_TABS[tab]);
+  for (const [t, box] of Object.entries(TOOL_BOXES)) $(box).classList.toggle("hide", tab !== t);
   if (tab === "dup") loadDups();
+  if (tab === "follow") loadFollows();
+  if (tab === "watch") loadWatched();
+  if (tab === "export") loadExport();
   renderTools();
 }
 function follow(job, done) {                       // poll a job until it ends
@@ -1115,9 +1252,7 @@ function renderPlaces() {
 }
 $("tools").onclick = () => { renderPlaces(); toolsTab(tools.tab); $("toolsDialog").showModal(); };
 $("tClose").onclick = () => $("toolsDialog").close();
-$("tTabImport").onclick = () => toolsTab("import");
-$("tTabDup").onclick = () => toolsTab("dup");
-$("tTabLow").onclick = () => toolsTab("low");
+for (const [t, id] of Object.entries(TOOL_TABS)) $(id).onclick = () => toolsTab(t);
 $("tScan").onclick = async () => {
   const folder = $("tFolder").value.trim(); if (!folder) { $("tFolder").focus(); return; }
   tools.scan = null; renderTools();
@@ -1236,8 +1371,114 @@ function renderLow() {
 function renderTools() {
   $("tFilters").classList.add("hide"); $("tGo").classList.add("hide");
   if (!(tools.job && tools.job.state === "running")) $("tStatus").textContent = "";
-  if (tools.tab === "import") renderImport(); else if (tools.tab === "dup") renderDups(); else renderLow();
+  const draw = { import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched }[tools.tab];
+  if (draw) draw(); else $("tList").replaceChildren();
 }
+function rowOf(title, sub, buttons = []) {
+  const row = document.createElement("div"); row.className = "frow";
+  const text = document.createElement("div"); text.className = "text";
+  const t = document.createElement("div"); t.className = "title"; t.textContent = title;
+  const s = document.createElement("div"); s.className = "artist"; s.textContent = sub;
+  text.append(t, s); row.append(text, ...buttons);
+  return row;
+}
+function button(label, onclick, aria) {
+  const b = document.createElement("button"); b.textContent = label; b.onclick = onclick; if (aria) b.setAttribute("aria-label", aria);
+  return b;
+}
+// followed links
+async function loadFollows() {
+  try { tools.follows = await (await fetch("api/tools/follows", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  $("tFollowAuto").checked = tools.follows.auto; renderTools();
+}
+function renderFollows() {
+  const f = tools.follows; if (!f) return;
+  $("tList").replaceChildren(...f.follows.map((x) => rowOf(x.title,
+    `${x.source} · checked ${x.last_check ? x.last_check.slice(0, 16).replace("T", " ") : "never"} · ${x.new_total} new so far`,
+    [button("Stop following", async () => { tools.follows = await postJson("api/tools/follows", { remove: x.url }); renderTools(); }, "Stop following " + x.title)])));
+  if (!f.follows.length && !(tools.job && tools.job.state === "running")) $("tStatus").textContent = "Nothing followed yet. Paste a playlist, album or channel link above.";
+}
+$("tFollowAdd").onclick = async () => {
+  const url = $("tFollowIn").value.trim(); if (!url) { $("tFollowIn").focus(); return; }
+  $("tStatus").textContent = "Reading the link…"; $("tFollowAdd").disabled = true;
+  try {
+    const r = await postJson("api/tools/follows", { url, catchUp: $("tFollowCatch").checked });
+    $("tFollowIn").value = ""; await loadFollows();
+    $("tStatus").textContent = `Following ${r.follows[0].title}.` + (r.requested ? ` ${r.requested} missing song(s) requested.` : " New songs are fetched when it is checked.");
+  } catch (e) { $("tStatus").textContent = "Could not follow it: " + e.message; }
+  $("tFollowAdd").disabled = false;
+};
+$("tFollowAuto").onchange = async () => { tools.follows = await postJson("api/tools/follows", { auto: $("tFollowAuto").checked }); };
+$("tFollowCheck").onclick = async () => {
+  try {
+    follow(await postJson("api/tools/follows/check"), async (j) => {
+      const r = j.result; await loadFollows();
+      $("tStatus").textContent = `${r.checked} link(s) checked · ${r.new} new song(s), ${r.requested} requested (see Find music → Requests)` + (r.errors.length ? " · " + r.errors.join("; ") : "");
+    });
+  } catch (e) { $("tStatus").textContent = e.message; }
+};
+// watched folders
+async function loadWatched() {
+  try { tools.watched = await (await fetch("api/tools/watched", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  $("tWatchAuto").checked = tools.watched.auto; renderTools();
+}
+function renderWatched() {
+  const w = tools.watched; if (!w) return;
+  $("tList").replaceChildren(...w.folders.map((f) => rowOf(f, "Watched", [button("Stop watching", async () => { tools.watched = await postJson("api/tools/watched", { remove: f }); renderTools(); }, "Stop watching " + f)])));
+  if (!w.folders.length && !(tools.job && tools.job.state === "running")) $("tStatus").textContent = "No watched folders yet.";
+}
+$("tWatchAdd").onclick = async () => {
+  const add = $("tWatchIn").value.trim(); if (!add) { $("tWatchIn").focus(); return; }
+  try { tools.watched = await postJson("api/tools/watched", { add }); $("tWatchIn").value = ""; renderTools(); $("tStatus").textContent = "Watching it. Check now to import what is there already."; }
+  catch (e) { $("tStatus").textContent = e.message; }
+};
+$("tWatchAuto").onchange = async () => { tools.watched = await postJson("api/tools/watched", { auto: $("tWatchAuto").checked }); };
+$("tWatchCheck").onclick = async () => {
+  try {
+    follow(await postJson("api/tools/watched/check"), async (j) => {
+      const r = j.result; renderTools();
+      $("tStatus").textContent = `${r.new} new file(s) · ${r.imported} copied in · ${r.requested} better cop${r.requested === 1 ? "y" : "ies"} requested` + (r.errors.length ? " · " + r.errors.slice(0, 5).join("; ") : "");
+      if (r.imported) await reload();
+    });
+  } catch (e) { $("tStatus").textContent = e.message; }
+};
+// covers
+for (const [id, mode] of [["tCoversMissing", "missing"], ["tCoversUpgrade", "upgrade"]]) {
+  $(id).onclick = async () => {
+    try {
+      follow(await postJson("api/tools/covers", { mode }), async (j) => {
+        const r = j.result;
+        $("tStatus").textContent = `${r.updated} updated · ${r.no_match} not found in the catalogue · ${r.skipped} skipped (done before, or not MP3/M4A) · ${r.failed} failed` + (r.errors.length ? ": " + r.errors.slice(0, 3).join("; ") : "");
+        if (r.updated) { coverUrls.clear(); await reload(); }
+      });
+    } catch (e) { $("tStatus").textContent = e.message; }
+  };
+}
+// export
+async function loadExport() {
+  await reload();                                  // counts include songs that arrived meanwhile
+  let o; try { o = await (await fetch("api/tools/export", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  const sel = $("tExpWhat"), keep = sel.value; sel.replaceChildren(new Option(`All songs (${state.all.length})`, "all"), new Option(`Favourites (${state.all.filter((x) => x.fav).length})`, "fav"));
+  for (const p of o.playlists) sel.add(new Option(`Playlist: ${p.name} (${p.count})`, "pl:" + p.id));
+  if (keep && [...sel.options].some((x) => x.value === keep)) sel.value = keep;
+  if (!$("tExpStrip").children.length) {
+    $("tExpStrip").replaceChildren(...o.strip.map((x) => {
+      const l = document.createElement("label"); l.className = "check";
+      const c = document.createElement("input"); c.type = "checkbox"; c.value = x.key; c.checked = x.on;
+      l.append(c, " " + x.label); return l;
+    }));
+  }
+}
+$("tExpGo").onclick = async () => {
+  const dest = $("tExpDest").value.trim(); if (!dest) { $("tExpDest").focus(); return; }
+  const remove = [...$("tExpStrip").querySelectorAll("input:checked")].map((c) => c.value);
+  try {
+    follow(await postJson("api/tools/export", { source: $("tExpWhat").value, dest, names: $("tExpNames").value, remove }), (j) => {
+      const r = j.result;
+      $("tStatus").textContent = `${r.exported} song(s) copied to ${r.dest}` + (r.failed ? ` · ${r.failed} failed: ${r.errors.slice(0, 3).join("; ")}` : "");
+    });
+  } catch (e) { $("tStatus").textContent = e.message; }
+};
 $("tGo").onclick = async () => {
   $("tGo").disabled = true;
   try {
@@ -1324,7 +1565,16 @@ $("kClear").onclick = async () => {
 };
 
 // ---------- start ----------
+function showSkeleton(n = 8) {              // the shape of song rows while the library loads
+  rowsBox.style.height = "";
+  rowsBox.replaceChildren(...Array.from({ length: n }, () => {
+    const d = document.createElement("div"); d.className = "skel"; d.setAttribute("aria-hidden", "true");
+    d.append(document.createElement("i"), document.createElement("i"), document.createElement("i")); return d;
+  }));
+  rowsBox.dataset.range = "";
+}
 async function reload() {
+  if (!state.all.length) showSkeleton();
   try { state.all = await source.list(); }
   catch (e) {
     const offline = source === drive ? await drive.offlineList() : [];
@@ -1460,7 +1710,7 @@ async function showPcSettings() {
   $("pagesLink").href = "https://fahadijaz.github.io/pages/music/";
 }
 async function start() {
-  $("settings").innerHTML = svg("gear"); $("tools").innerHTML = svg("tools");
+  $("settings").innerHTML = svg("gear"); $("tools").innerHTML = svg("tools"); $("lyricsBtn").innerHTML = svg("lyrics");
   Object.assign(cloud, await settings.get("cloud", {}));
   driveToken = await settings.get("driveToken", null);
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
