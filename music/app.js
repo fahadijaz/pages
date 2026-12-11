@@ -5,6 +5,7 @@ import { songs as songStore, covers, audio as audioStore, settings, space, prote
 import { readTags, fromFileName } from "./tags.js";
 import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
+import { SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
 const ROW = 76;                 // px, matches --row in app.css
@@ -24,6 +25,7 @@ const ICON = {
   heartOff: "M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.5 11.2L12 21l1.5-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6l-.1.1-.1-.1C7.1 14.2 4 11.4 4 8.5 4 6.5 5.5 5 7.5 5c1.5 0 3 1 3.6 2.4h1.9C13.5 6 15 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.9-3.1 5.7-7.9 10.1z",
   more: "M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z",
   lists: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2A3 3 0 1018 22a3 3 0 002-2.8V13h3v-2z",
+  find: "M11 4a7 7 0 015.6 11.2l4.1 4.1-1.4 1.4-4.1-4.1A7 7 0 1111 4zm0 2a5 5 0 100 10 5 5 0 000-10zm-1 2h2v2h2v2h-2v2h-2v-2H8v-2h2z",
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
 
@@ -569,6 +571,152 @@ window.addEventListener("drop", (e) => {
   if (e.dataTransfer?.files.length && source === local) { if (!$("addDialog").open) openAdd(); addFiles(e.dataTransfer.files); }
 });
 
+// ---------- find music: catalogue search, top songs, requests ----------
+// On the PC the requests go to the desktop app, which downloads them at once. Elsewhere they wait on this device.
+const find = { tab: "results", results: [], top: [], requests: [], country: "us", timer: 0, preview: new Audio(), previewing: "", canCollect: false };
+const requestsApi = {
+  async list() {
+    if (source === desktop) { const r = await fetch("api/requests", { cache: "no-store" }); return r.ok ? r.json() : []; }
+    return settings.get("requests", []);
+  },
+  async add(song) {
+    if (source === desktop) {
+      const r = await fetch("api/requests", { method: "POST", headers: { "Content-Type": "application/json" },
+                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again }) });
+      if (!r.ok) throw new Error("the PC answered " + r.status);
+      return;
+    }
+    const list = await settings.get("requests", []);
+    if (!list.some((x) => songKey(x.artist, x.title) === songKey(song.artist, song.title))) {
+      list.push({ id: newId(), artist: song.artist, title: song.title, album: song.album || "", state: "waiting", added: new Date().toISOString() });
+      await settings.set("requests", list);
+    }
+  },
+  async act(id, action) {
+    if (source === desktop) { await fetch("api/requests/" + encodeURIComponent(id), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) }); return; }
+    if (action === "remove") await settings.set("requests", (await settings.get("requests", [])).filter((x) => x.id !== id));
+  },
+};
+async function catalogue(kind) {
+  if (source === desktop) {
+    const url = kind === "top" ? "api/top?country=" + find.country
+      : "api/find?q=" + encodeURIComponent($("fQuery").value) + "&kind=" + $("fKind").value + "&country=" + find.country;
+    const r = await fetch(url, { cache: "no-store" }), data = await r.json();
+    if (!r.ok) throw new Error(data.error || "no answer");
+    return data;
+  }
+  if (kind === "top") return topSongs(await getJson(topUrl(find.country), { jsonp: false }));
+  return catalogueSongs(await getJson(catalogueUrl($("fQuery").value, $("fKind").value, find.country)));
+}
+function requestFor(song) { const k = songKey(song.artist, song.title); return find.requests.find((r) => songKey(r.artist, r.title) === k); }
+function inLibrary(song) { const k = songKey(song.artist, song.title); return state.all.some((s) => songKey(s.artist, s.title) === k); }
+function stopPreview() { find.preview.pause(); find.previewing = ""; }
+function findRow(song) {
+  const row = document.createElement("div"); row.className = "frow";
+  const img = song.art ? new Image() : document.createElement("div");
+  if (song.art) { img.loading = "lazy"; img.alt = ""; img.src = song.art; img.onerror = () => { img.style.visibility = "hidden"; }; } else img.className = "ph";
+  const text = document.createElement("div"); text.className = "text";
+  const title = document.createElement("div"); title.className = "title"; title.textContent = song.title;
+  const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = [song.artist, song.album, song.year].filter(Boolean).join(" · ");
+  const st = document.createElement("div"); st.className = "state";
+  text.append(title, sub, st);
+  row.append(img, text);
+  if (song.preview) {
+    const b = document.createElement("button"); b.className = "icon"; b.setAttribute("aria-label", "Listen to a sample of " + song.title);
+    const playing = find.previewing === song.preview;
+    b.innerHTML = svg(playing ? "pause" : "play");
+    b.onclick = () => {
+      if (find.previewing === song.preview) { stopPreview(); renderFind(); return; }
+      player.pause(); find.previewing = song.preview; find.preview.src = song.preview;
+      find.preview.play().catch(() => { toast("The sample cannot be played here"); stopPreview(); renderFind(); });
+      renderFind();
+    };
+    row.append(b);
+  }
+  const req = requestFor(song), have = inLibrary(song);
+  const get = document.createElement("button");
+  if (req && isActive(req)) { st.textContent = stateLabel(req); get.textContent = "Requested"; get.disabled = true; }
+  else if (have || (req && (req.state === "done" || req.state === "have"))) { st.textContent = "In your library"; st.classList.add("ok"); get.textContent = "Get again"; get.onclick = () => ask({ ...song, again: true }); }
+  else { if (req && req.state === "failed") { st.textContent = stateLabel(req); st.classList.add("bad"); } get.textContent = "Get"; get.className = "primary"; get.onclick = () => ask(song); }
+  row.append(get);
+  return row;
+}
+function requestRow(r) {
+  const row = document.createElement("div"); row.className = "frow";
+  const text = document.createElement("div"); text.className = "text";
+  const title = document.createElement("div"); title.className = "title"; title.textContent = r.title;
+  const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = r.artist || "";
+  const st = document.createElement("div"); st.className = "state" + (r.state === "done" ? " ok" : r.state === "failed" ? " bad" : ""); st.textContent = stateLabel(r);
+  text.append(title, sub, st);
+  if (r.state === "downloading" && typeof r.pct === "number") { const p = document.createElement("progress"); p.max = 100; p.value = r.pct; text.append(p); }
+  row.append(text);
+  const button = (label, action) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { await requestsApi.act(r.id, action); await pollRequests(); }; row.append(b); };
+  if (r.state === "failed") button("Try again", "retry");
+  if (r.state === "have") button("Get anyway", "retry");
+  if (!["searching", "downloading", "tagging"].includes(r.state)) button("Remove", "remove");
+  return row;
+}
+function renderFind() {
+  for (const [id, tab] of [["fTabResults", "results"], ["fTabTop", "top"], ["fTabReq", "requests"]]) $(id).setAttribute("aria-pressed", String(find.tab === tab));
+  $("fCountry").classList.toggle("hide", find.tab === "requests");
+  const active = find.requests.filter(isActive).length;
+  $("fReqN").textContent = find.requests.length ? `(${active || find.requests.length})` : "";
+  $("findBadge").textContent = active || ""; $("findBadge").classList.toggle("hide", !active);
+  const box = $("fList"); const keep = box.scrollTop;
+  if (find.tab === "requests") {
+    box.replaceChildren(...[...find.requests].reverse().map(requestRow));
+    $("fStatus").textContent = find.requests.length
+      ? (find.canCollect ? "" : "These wait on this device. They are sent to your PC once the shared music folder is connected.")
+      : "Nothing requested yet. Tap Get on a song.";
+  } else {
+    const list = find.tab === "top" ? find.top : find.results;
+    box.replaceChildren(...list.map(findRow));
+  }
+  box.scrollTop = keep;
+}
+async function ask(song) {
+  try { await requestsApi.add(song); toast(find.canCollect ? "Requested: " + song.title : "Saved for your PC: " + song.title); }
+  catch (e) { toast("Could not request it: " + e.message); }
+  await pollRequests();
+}
+let lastDone = -1;
+async function pollRequests() {
+  try { find.requests = await requestsApi.list(); } catch (e) { return; }
+  const done = find.requests.filter((r) => r.state === "done").length;
+  if (lastDone >= 0 && done > lastDone && source === desktop) reload();       // a download finished: show the new song
+  lastDone = done;
+  renderFind();
+  clearTimeout(find.timer);
+  if (source === desktop && ($("findDialog").open || find.requests.some(isActive))) find.timer = setTimeout(pollRequests, 2000);
+}
+async function runFind(kind) {
+  find.tab = kind === "top" ? "top" : "results";
+  if (kind !== "top" && !$("fQuery").value.trim()) { $("fStatus").textContent = "Type a song, an artist or an album."; renderFind(); return; }
+  $("fStatus").textContent = kind === "top" ? "Loading top songs…" : "Searching…";
+  renderFind();
+  try {
+    const songs = await catalogue(kind);
+    if (kind === "top") find.top = songs; else find.results = songs;
+    $("fStatus").textContent = songs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"}. ▶ plays a 30-second sample.` : "Nothing found.";
+  } catch (e) {
+    $("fStatus").textContent = kind === "top" && source !== desktop ? "Top songs could not be loaded here. They work in the PC version."
+                                                                    : "Could not reach the music catalogue (" + e.message + ").";
+  }
+  renderFind();
+}
+$("find").onclick = () => { $("findDialog").showModal(); pollRequests(); if (find.tab === "top" && !find.top.length) runFind("top"); $("fQuery").focus(); };
+$("fClose").onclick = () => $("findDialog").close();
+$("findDialog").addEventListener("close", () => { stopPreview(); });
+$("fGo").onclick = () => runFind("search");
+$("fQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runFind("search"); } });
+$("fKind").onchange = () => { if ($("fQuery").value.trim()) runFind("search"); };
+$("fTabResults").onclick = () => { find.tab = "results"; $("fStatus").textContent = ""; renderFind(); };
+$("fTabTop").onclick = () => { if (find.top.length) { find.tab = "top"; $("fStatus").textContent = ""; renderFind(); } else runFind("top"); };
+$("fTabReq").onclick = () => { find.tab = "requests"; pollRequests(); };
+$("fCountry").onchange = () => { find.country = $("fCountry").value; settings.set("country", find.country); find.top = []; if (find.tab === "top") runFind("top"); };
+find.preview.addEventListener("ended", () => { stopPreview(); renderFind(); });
+player.addEventListener("play", () => { if (find.previewing) { stopPreview(); if ($("findDialog").open) renderFind(); } });
+
 // ---------- search, sort, filter ----------
 let searchTimer = 0;
 $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.query = $("search").value; scroller.scrollTop = 0; refresh(false); }, 120); });
@@ -595,7 +743,13 @@ async function start() {
       : "No songs in " + desktop.folder + " yet. Download or import some with the desktop app.";
     $("addEmpty").onclick = () => reload();
     KEY.lists = "playlistsPc"; KEY.last = "lastPc";
+    find.canCollect = !!info.collect;
   }
+  for (const [k, label] of Object.entries(SEARCH_KINDS)) $("fKind").add(new Option(label, k));
+  for (const [k, label] of Object.entries(COUNTRIES)) $("fCountry").add(new Option(label, k));
+  const region = (navigator.language || "").split("-")[1]?.toLowerCase();
+  find.country = await settings.get("country", COUNTRIES[region] ? region : "us");
+  $("fCountry").value = find.country; $("find").insertAdjacentHTML("afterbegin", svg("find"));
   for (const [key, label] of Object.entries(SORTS)) $("sort").add(new Option(label, key));
   $("prev").innerHTML = svg("prev"); $("next").innerHTML = svg("next"); $("lists").innerHTML = svg("lists");
   [state.sort, state.shuffle, state.repeat, state.nameOrder, state.lists] = await Promise.all([
@@ -607,6 +761,7 @@ async function start() {
   await reload();
   const last = await settings.get(KEY.last, null);
   if (last && state.byId.has(last.id)) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }
+  pollRequests();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline use is optional */ });
   }

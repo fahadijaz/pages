@@ -1,0 +1,85 @@
+// Finding music to add: catalogue search and top songs (iTunes), in the shape the Find screen shows.
+// Pure helpers plus two small network functions. The desktop collector normalises the same way.
+
+export const SEARCH_KINDS = { all: "Everything", artist: "Artist", song: "Song title", album: "Album" };
+const ATTRIBUTE = { artist: "artistTerm", song: "songTerm", album: "albumTerm" };
+export const COUNTRIES = { us: "USA", gb: "UK", no: "Norway", se: "Sweden", dk: "Denmark", de: "Germany", fr: "France", es: "Spain", it: "Italy",
+  nl: "Netherlands", in: "India", pk: "Pakistan", tr: "Turkey", ae: "UAE", sa: "Saudi Arabia", eg: "Egypt", br: "Brazil", mx: "Mexico",
+  jp: "Japan", kr: "South Korea", au: "Australia", ca: "Canada" };
+const SEARCH = "https://itunes.apple.com/search";
+
+const fold = (s) => (s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Address of a catalogue search. */
+export function catalogueUrl(term, kind = "all", country = "", limit = 40) {
+  const q = new URLSearchParams({ term: term.trim(), entity: "song", media: "music", limit: String(Math.max(1, Math.min(limit, 200))) });
+  if (ATTRIBUTE[kind]) q.set("attribute", ATTRIBUTE[kind]);
+  if (country) q.set("country", country.toLowerCase().slice(0, 2));
+  return SEARCH + "?" + q;
+}
+export const topUrl = (country = "us", limit = 50) => `https://itunes.apple.com/${(country || "us").toLowerCase().replace(/[^a-z]/g, "").slice(0, 2) || "us"}/rss/topsongs/limit=${limit}/json`;
+
+/** Songs from a catalogue search answer: {artist, title, album, year, genre, art, preview, duration}. Repeats are dropped. */
+export function catalogueSongs(payload) {
+  const out = [], seen = new Set();
+  const results = payload && Array.isArray(payload.results) ? payload.results : [];
+  for (const r of results) {
+    if (!r || typeof r !== "object" || (r.wrapperType || "track") !== "track") continue;
+    const artist = String(r.artistName || "").trim(), title = String(r.trackName || "").trim();
+    const key = fold(artist) + "|" + fold(title.replace(/\s*[\[(](official|lyrics?|audio|video|hd|hq|4k|remaster(ed)?|explicit|clean)[^\])]*[\])]/gi, ""));
+    if (!artist || !title || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ artist, title, album: String(r.collectionName || ""), year: String(r.releaseDate || "").slice(0, 4), genre: String(r.primaryGenreName || ""),
+               art: String(r.artworkUrl100 || "").replace(/\/\d+x\d+bb\./, "/200x200bb."), preview: String(r.previewUrl || ""),
+               duration: Math.round((r.trackTimeMillis || 0) / 1000) });
+  }
+  return out;
+}
+
+/** Songs from a "top songs" feed, same shape. */
+export function topSongs(payload) {
+  const label = (node, ...path) => { for (const p of path) node = node && typeof node === "object" ? node[p] : undefined; return String((node && typeof node === "object" ? node.label : node) || "").trim(); };
+  let entries = payload && payload.feed && payload.feed.entry || [];
+  if (!Array.isArray(entries)) entries = [entries];
+  const out = [];
+  for (const e of entries) {
+    if (!e || typeof e !== "object") continue;
+    const artist = label(e, "im:artist"), title = label(e, "im:name");
+    if (!artist || !title) continue;
+    const images = Array.isArray(e["im:image"]) ? e["im:image"] : [];
+    const links = Array.isArray(e.link) ? e.link : e.link ? [e.link] : [];
+    const audio = links.find((l) => l && l.attributes && String(l.attributes.type || "").startsWith("audio"));
+    out.push({ artist, title, album: label(e, "im:collection", "im:name"), year: label(e, "im:releaseDate").slice(0, 4),
+               genre: String(e.category && e.category.attributes && e.category.attributes.label || ""),
+               art: images.length ? label(images[images.length - 1]) : "", preview: audio ? audio.attributes.href || "" : "", duration: 0 });
+  }
+  return out;
+}
+
+/** Label for a request's state. */
+export function stateLabel(r) {
+  if (r.state === "downloading") return r.pct === null || r.pct === undefined ? "Downloading…" : `Downloading ${Math.round(r.pct)} %`;
+  return { waiting: "Waiting for your PC", queued: "Waiting", searching: "Searching…", tagging: "Cover and tags…", done: "Added to library",
+           have: "Already in your library", failed: "Failed" + (r.error ? ": " + r.error : "") }[r.state] || r.state;
+}
+export const isActive = (r) => ["waiting", "queued", "searching", "downloading", "tagging"].includes(r.state);
+
+/** GET JSON from another site: a normal request first, then a script tag (JSONP) where the site refuses the first. */
+export async function getJson(url, { jsonp = true, timeout = 12000 } = {}) {
+  try {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+    const r = await fetch(url, { signal: ctl.signal });
+    clearTimeout(timer);
+    if (r.ok) return await r.json();
+  } catch (e) { /* blocked or offline: try the other way */ }
+  if (!jsonp) throw new Error("no answer");
+  return new Promise((resolve, reject) => {
+    const name = "cb" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), script = document.createElement("script");
+    const done = (fn, v) => { clearTimeout(timer); delete window[name]; script.remove(); fn(v); };
+    const timer = setTimeout(() => done(reject, new Error("no answer")), timeout);
+    window[name] = (data) => done(resolve, data);
+    script.onerror = () => done(reject, new Error("no answer"));
+    script.src = url + (url.includes("?") ? "&" : "?") + "callback=" + name;
+    document.head.appendChild(script);
+  });
+}

@@ -9,9 +9,10 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `db.js` | Storage. Song details and cover thumbnails in IndexedDB; audio in the browser's private file store, or IndexedDB where that cannot be written. |
 | `tags.js` | Reads title, artist, album, year, genre and cover from MP3 (ID3v2.2 to 2.4), M4A and FLAC. Falls back to the file name. |
 | `language.js` | Works out each song's language from its writing, a few known artists, title words and the artist's other songs. Same rules and word lists as the desktop collector. |
+| `find.js` | Finding music to add: catalogue search and top songs (iTunes) in the shape the Find screen shows, request state labels. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
-| `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
+| `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs`, `node music/dev/test_find.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
 
 ## Using it
 
@@ -21,6 +22,7 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 - **Coming from the desktop app**: in *Add songs*, choose its `library_stats.json` and `app_state.json` to bring over favourites, play counts and the languages set by hand.
 - **Artist view**: tap an artist's name (or *More by this artist* in ⋮) to see only their songs, with *Play* and *Shuffle*.
 - **Playlists**: the list button in the top bar. Create, open, play, rename, delete, and save as an M3U file. *Add to playlist* is in each song's ⋮ menu.
+- **Find music** (magnifier with a plus): search the catalogue by song, artist or album, or open *Top songs* for a country; ▶ plays a 30-second sample. *Get* asks for the song. When the page runs on a PC with the desktop app, the PC downloads it at once and shows progress under *Requests*. Elsewhere the request waits on the device until the shared music folder is connected.
 - **Search** matches every word against title, artist, album and language. **Sort** by recently added, recently played, title, artist, album or most played.
 - The last song and position come back (paused) on the next visit.
 

@@ -1,0 +1,29 @@
+// Run: node music/dev/test_find.mjs   (same samples as the desktop collector's tests)
+import assert from "node:assert/strict";
+import { catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
+
+const url = catalogueUrl(" kygo ", "artist", "NO", 500);
+assert.ok(url.includes("term=kygo") && url.includes("attribute=artistTerm") && url.includes("country=no") && url.includes("limit=200"));
+assert.ok(!catalogueUrl("x").includes("attribute"));
+assert.equal(topUrl("N-O!", 10), "https://itunes.apple.com/no/rss/topsongs/limit=10/json");
+assert.deepEqual(catalogueSongs({ results: [
+  { wrapperType: "track", artistName: "Kygo", trackName: "Firestone", collectionName: "Cloud Nine", releaseDate: "2014-12-01T08:00:00Z",
+    primaryGenreName: "Dance", artworkUrl100: "https://x/100x100bb.jpg", previewUrl: "https://p.m4a", trackTimeMillis: 271000 },
+  { wrapperType: "track", artistName: "KYGO", trackName: "Firestone (Official Video)" },
+  { wrapperType: "collection", artistName: "Kygo", collectionName: "Album" }, { artistName: "", trackName: "No artist" }, "junk"] }),
+  [{ artist: "Kygo", title: "Firestone", album: "Cloud Nine", year: "2014", genre: "Dance", art: "https://x/200x200bb.jpg", preview: "https://p.m4a", duration: 271 }]);
+assert.deepEqual(catalogueSongs(null), []);
+assert.deepEqual(catalogueSongs({ results: "x" }), []);
+assert.deepEqual(topSongs({ feed: { entry: [
+  { "im:name": { label: "Song" }, "im:artist": { label: "Singer" }, "im:image": [{ label: "s.png" }, { label: "big.png" }],
+    "im:collection": { "im:name": { label: "Album" } }, category: { attributes: { label: "Pop" } }, "im:releaseDate": { label: "2026-11-01T00:00:00-07:00" },
+    link: [{ attributes: { rel: "alternate", type: "text/html", href: "https://page" } }, { attributes: { rel: "enclosure", type: "audio/x-m4a", href: "https://prev.m4a" } }] },
+  { "im:name": { label: "" } }, "junk"] } }),
+  [{ artist: "Singer", title: "Song", album: "Album", year: "2026", genre: "Pop", art: "big.png", preview: "https://prev.m4a", duration: 0 }]);
+assert.equal(topSongs({ feed: { entry: { "im:name": { label: "One" }, "im:artist": { label: "A" } } } })[0].title, "One");
+assert.deepEqual(topSongs({}), []);
+assert.equal(stateLabel({ state: "downloading", pct: 41.6 }), "Downloading 42 %");
+assert.equal(stateLabel({ state: "failed", error: "HTTP 403" }), "Failed: HTTP 403");
+assert.equal(stateLabel({ state: "waiting" }), "Waiting for your PC");
+assert.ok(isActive({ state: "queued" }) && !isActive({ state: "done" }));
+console.log("find: all checks passed");

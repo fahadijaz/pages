@@ -19,6 +19,7 @@
     </div>
     <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
     <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
+    <button id="find" class="icon" aria-label="Find music" title="Find music"><span id="findBadge" class="badge hide"></span></button>
     <button id="add" class="primary">Add songs</button>
   </div>
   <div class="bar sub">
@@ -125,6 +126,24 @@
     <button id="ldSet">Set</button>
   </label>
   <div class="actions"><button id="ldAuto">Work it out automatically</button><button id="ldClose">Close</button></div>
+</dialog>
+
+<dialog id="findDialog" class="wide">
+  <h2>Find music</h2>
+  <div class="bar">
+    <div class="search"><input id="fQuery" type="search" placeholder="Song, artist or album" autocomplete="off" aria-label="Find music"></div>
+    <select id="fKind" aria-label="Search in"></select>
+    <button id="fGo" class="primary">Search</button>
+  </div>
+  <div class="bar tabs">
+    <button id="fTabResults" aria-pressed="true">Results</button>
+    <button id="fTabTop" aria-pressed="false">Top songs</button>
+    <select id="fCountry" aria-label="Country for top songs"></select>
+    <button id="fTabReq" aria-pressed="false">Requests <span id="fReqN"></span></button>
+  </div>
+  <p id="fStatus" class="status" role="status"></p>
+  <div id="fList" class="flist"></div>
+  <div class="actions"><button id="fClose">Close</button></div>
 </dialog>
 
 <dialog id="listsDialog">
