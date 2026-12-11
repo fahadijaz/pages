@@ -28,12 +28,37 @@ export function byArtist(song, artist) {
  *   language: first language must match; "?" = unknown. artist: songs by this artist.
  *   playlist: song ids; shows those songs in that order (sort is ignored).
  */
+/** Ways to show the library as folders. */
+export const GROUPS = { artist: "Artists", album: "Albums", language: "Languages", genre: "Genres", folder: "Folders", year: "Years" };
+/** The folder a song belongs to when grouped by `by`. */
+export function groupKey(song, by) {
+  if (by === "artist") return song.artist || "Unknown artist";
+  if (by === "album") return song.album || "No album";
+  if (by === "language") return (song.langs || [])[0] || "Unknown";
+  if (by === "genre") return song.genre || "No genre";
+  if (by === "year") return String(song.year || "").slice(0, 4) || "Unknown year";
+  if (by === "folder") { const f = String(song.file || "").replace(/\\/g, "/"); return f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "Main folder"; }
+  return "";
+}
+/** Folders of a song list: [{key, count, sample (first song)}], biggest first (years: newest first). */
+export function groupsOf(list, by) {
+  const map = new Map();
+  for (const s of list) {
+    const k = groupKey(s, by), g = map.get(fold(k));          // "AURORA" and "Aurora" are one folder
+    if (g) g.count++; else map.set(fold(k), { key: k, count: 1, sample: s });
+  }
+  const out = [...map.values()];
+  if (by === "year") return out.sort((a, b) => b.key.localeCompare(a.key));
+  return out.sort((a, b) => b.count - a.count || fold(a.key).localeCompare(fold(b.key)));
+}
+
 export function view(all, o = {}) {
   const words = fold(o.query).split(/\s+/).filter(Boolean);
   const keep = (s) => {
     if (o.favOnly && !s.fav) return false;
     if (o.language && !(o.language === "?" ? !(s.langs || []).length : (s.langs || [])[0] === o.language)) return false;
     if (o.artist && !byArtist(s, o.artist)) return false;
+    if (o.group && fold(groupKey(s, o.group.by)) !== fold(o.group.key)) return false;
     if (!words.length) return true;
     const hay = fold(s.title + " " + s.artist + " " + s.album + " " + (s.langs || []).join(" "));
     return words.every((w) => hay.includes(w));

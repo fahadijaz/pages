@@ -32,10 +32,13 @@
     <span id="count">Loading…</span>
     <button id="selectBtn" class="link" aria-pressed="false">Select</button>
     <span class="filters">
+      <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
+      <select id="groupBy" aria-label="Show as"></select>
       <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
     </span>
   </div>
+  <div id="chips" class="fchips hide" role="group" aria-label="Filters in use"></div>
   <div id="banner" class="bar banner hide">
     <div class="bText"><b id="bTitle"></b> <span id="bInfo" class="dim"></span></div>
     <button id="bPlay">Play</button>
@@ -75,8 +78,14 @@
 </div>
 
 <footer id="player" class="idle">
+  <div class="sideHead">
+    <button id="npSwap" class="icon" aria-label="Move the player to the other side" title="Move to the other side (or swipe with two fingers)"></button>
+    <span>Now playing</span>
+    <button id="npClose" class="icon" aria-label="Make the player small" title="Make the player small"></button>
+  </div>
   <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
   <div class="now">
+    <button id="npExpand" class="icon" aria-label="Open the big player" title="Open the big player"></button>
     <img id="npCover" alt="" hidden>
     <button id="npJump" class="npText" title="Show this song in the list (J)" aria-label="Show the playing song in the list">
       <div id="npTitle">Nothing playing</div>
@@ -131,6 +140,11 @@
   <div class="bar wrap"><a id="inOpen" class="btn" target="_blank" rel="noopener">Open in a new tab</a><button id="inCopy">Copy link</button>
     <button id="inYt">Search on YouTube</button></div>
   <div class="actions"><button id="inClose">Close</button></div>
+</dialog>
+
+<dialog id="pickDialog">
+  <h2 id="pkTitle"></h2>
+  <div id="pkList" class="pickGrid"></div>
 </dialog>
 
 <dialog id="keysDialog">
@@ -399,15 +413,15 @@
 <dialog id="findDialog" class="wide">
   <h2>Get new music</h2>
   <div class="bar">
-    <button id="fBack" class="hide" aria-label="Back to the previous search" title="Back to the previous search">← <span id="fBackTo"></span></button>
     <div class="search"><input id="fQuery" type="search" placeholder="Song, artist or album" autocomplete="off" aria-label="Find music"></div>
     <select id="fKind" aria-label="Search in"></select>
     <button id="fGo" class="primary" aria-label="Search"><span class="words">Search</span></button>
   </div>
+  <div id="fRecent" class="recent hide" role="group" aria-label="Recent searches"></div>
   <div class="bar tabs" role="tablist" aria-label="Find music">
     <button id="fTabResults" role="tab">Results</button>
     <button id="fTabTop" role="tab">Top songs</button>
-    <button id="fTabLinks" role="tab" class="pcOnly hide">Links</button>
+    <button id="fTabLinks" role="tab" class="hide">Links · YouTube</button>
     <button id="fTabCsv" role="tab" class="pcOnly hide">Shazam CSV</button>
     <button id="fTabReq" role="tab">Requests <span id="fReqN"></span></button>
   </div>
@@ -424,6 +438,11 @@
   </div>
   <div id="fLinksBox" class="hide">
     <textarea id="fLinks" rows="4" placeholder="Paste links or song names, one per line: YouTube videos, playlists and albums, SoundCloud, Bandcamp, Spotify or Apple Music links, or Artist - Title"></textarea>
+    <p id="fLinksHelp" class="dim">Any YouTube video, podcast or playlist: find it on YouTube, tap <b>Share → Copy link</b> and paste it here.
+      With this player added to the home screen on Android, <b>Share → Music</b> sends it straight here.</p>
+    <div class="bar wrap"><a id="fYt" class="btn" target="_blank" rel="noopener">Open YouTube</a>
+      <label class="sortBy">Save as <select id="fLinkKind" aria-label="Save as">
+        <option value="song">Song (audio)</option><option value="podcast">Podcast (audio, Podcasts folder)</option><option value="video">Video (MP4, Videos folder)</option></select></label></div>
     <div class="bar"><button id="fLinksGo" class="primary">Find tracks</button><button id="fLinksGet" class="hide">Get selected</button>
       <button id="fLinksAll" class="hide">Select all</button></div>
   </div>

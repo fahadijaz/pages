@@ -65,6 +65,13 @@ The page follows these rules: one skip link to the songs, tabs and dialogs work 
 
 Save the sign-in ID in `config.json` next to the page once (Settings → Google Drive → step 6 has *Copy* and *Open the file*; a sign-in ID is not a secret). Then any new device only needs the page address: open ⚙ → Google Drive → **Sign in**. The music folder is found by itself (the folder that holds the PC's `_player` folder).
 
+## Big player, tiles, folders
+
+- The ⌃ button opens the big Now playing panel: half the screen on the left or right (⇄ or a two-finger swipe moves it; it opens by itself on car-sized touch screens), the whole screen on a phone.
+- The grid button shows songs as tiles; *Show as* groups the library into folders (artists, albums, languages, genres, folders, years).
+- Drop-downs are sheets of large options; filters in use are amber chips; search boxes always show ✕ when they hold text.
+- Get new music → *Links · YouTube* sends any YouTube link (song, podcast, video) to the PC; the installed app is a share target on Android.
+
 ## Size, memory, popularity
 
 Settings → *Look* has Size (*Auto*, *Compact*, *Large* for car screens) and *Even out loudness*. The page keeps itself up to date with new songs, remembers its view and queue on each device, and can sort by views and upload date online (looked up by the PC).

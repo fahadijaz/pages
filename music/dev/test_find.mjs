@@ -1,6 +1,6 @@
 // Run: node music/dev/test_find.mjs   (same samples as the desktop collector's tests)
 import assert from "node:assert/strict";
-import { topPlayed, topPlayedUrl, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
+import { mergeCharts, placeName, REGIONS, topPlayed, topPlayedUrl, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
 
 const url = catalogueUrl(" kygo ", "artist", "NO", 500);
 assert.ok(url.includes("term=kygo") && url.includes("attribute=artistTerm") && url.includes("country=no") && url.includes("limit=200"));
@@ -31,5 +31,11 @@ assert.ok(isActive({ state: "queued" }) && !isActive({ state: "done" }));
     artworkUrl100: "https://a/100x100bb.jpg", genres: [{ name: "Pop" }] }, { name: "no artist" }] } });
   assert.deepEqual(played, [{ artist: "Atif Aslam", title: "Song", album: "", year: "2025", genre: "Pop", art: "https://a/200x200bb.jpg", preview: "", duration: 0, link: "https://music.apple.com/pk/1" }]);
   assert.ok(topPlayedUrl("PK", 60).endsWith("/pk/music/most-played/100/songs.json"));
+}
+{
+  const merged = mergeCharts([[{ artist: "A", title: "One" }, { artist: "B", title: "Two" }], [{ artist: "b", title: "two" }, { artist: "C", title: "Three" }]]);
+  assert.deepEqual(merged.map((s) => [s.title, s.charts]), [["Two", 2], ["One", 1], ["Three", 1]]);
+  assert.equal(placeName("r:nordic"), "Nordics"); assert.equal(placeName("pk"), "Pakistan"); assert.equal(placeName("zz"), "ZZ");
+  assert.ok(REGIONS["r:southasia"].countries.includes("pk"));
 }
 console.log("find: all checks passed");

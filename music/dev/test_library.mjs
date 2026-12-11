@@ -1,6 +1,6 @@
 // Run: node music/dev/test_library.mjs
 import assert from "node:assert/strict";
-import { view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
+import { groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
 
 const S = (id, title, artist, extra = {}) => ({ id, title, artist, album: "", added: 0, plays: 0, fav: false, ...extra });
 const all = [S("1", "Blå Øyne", "Åse", { added: 3 }), S("2", "Firestone", "Kygo", { added: 5, fav: true, plays: 4 }), S("3", "Alone", "Alan Walker", { added: 1, plays: 9 })];
@@ -73,5 +73,15 @@ assert.deepEqual(listsFromFiles("x", songsA), []);
   assert.deepEqual(view(lib, { sort: "views" }).map((s) => s.id), ["b", "a", "c"]);
   assert.deepEqual(view(lib, { sort: "uploaded" }).map((s) => s.id), ["b", "a", "c"]);
   assert.deepEqual(view(lib, { sort: "year" }).map((s) => s.id), ["b", "a", "c"]);
+}
+{
+  const lib = [{ id: "a", title: "A", artist: "X", album: "One", file: "Podcasts/a.mp3", langs: ["Punjabi"], year: "2020", added: 1 },
+               { id: "b", title: "B", artist: "X", album: "", file: "b.mp3", langs: [], year: "", added: 2 },
+               { id: "c", title: "C", artist: "Y", album: "One", file: "Podcasts\\c.mp3", langs: ["Punjabi"], year: "2024", added: 3 }];
+  assert.deepEqual(groupsOf(lib, "artist").map((g) => [g.key, g.count]), [["X", 2], ["Y", 1]]);
+  assert.deepEqual(groupsOf(lib, "folder").map((g) => [g.key, g.count]), [["Podcasts", 2], ["Main folder", 1]]);
+  assert.deepEqual(groupsOf(lib, "year").map((g) => g.key), ["Unknown year", "2024", "2020"]);
+  assert.equal(groupKey(lib[1], "language"), "Unknown");
+  assert.deepEqual(view(lib, { group: { by: "album", key: "One" } }).map((s) => s.id), ["c", "a"]);
 }
 console.log("library: all checks passed");

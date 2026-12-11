@@ -6,6 +6,30 @@ const ATTRIBUTE = { artist: "artistTerm", song: "songTerm", album: "albumTerm" }
 export const COUNTRIES = { us: "USA", gb: "UK", no: "Norway", se: "Sweden", dk: "Denmark", de: "Germany", fr: "France", es: "Spain", it: "Italy",
   nl: "Netherlands", in: "India", pk: "Pakistan", tr: "Turkey", ae: "UAE", sa: "Saudi Arabia", eg: "Egypt", br: "Brazil", mx: "Mexico",
   jp: "Japan", kr: "South Korea", au: "Australia", ca: "Canada" };
+/** Regions: a chart built from several countries' charts (songs high in many of them come first). */
+export const REGIONS = {
+  "r:world": { name: "Worldwide", icon: "🌍", countries: ["us", "gb", "de", "fr", "br", "mx", "in", "jp", "au", "za"] },
+  "r:nordic": { name: "Nordics", icon: "❄️", countries: ["no", "se", "dk", "fi"] },
+  "r:southasia": { name: "South Asia", icon: "🪷", countries: ["in", "pk", "bd", "lk", "np"] },
+  "r:arab": { name: "Arab world", icon: "🌙", countries: ["ae", "sa", "eg", "ma", "lb"] },
+  "r:europe": { name: "Europe", icon: "🇪🇺", countries: ["gb", "de", "fr", "es", "it", "nl", "se", "pl"] },
+  "r:latin": { name: "Latin America", icon: "💃", countries: ["mx", "br", "ar", "co", "cl"] },
+};
+/** Name of a country or region code. */
+const MORE_COUNTRIES = { bd: "Bangladesh", lk: "Sri Lanka", np: "Nepal", fi: "Finland", ma: "Morocco", lb: "Lebanon", pl: "Poland", ar: "Argentina",
+                         co: "Colombia", cl: "Chile", za: "South Africa" };
+export function placeName(code) { return REGIONS[code] ? REGIONS[code].name : COUNTRIES[code] || MORE_COUNTRIES[code] || String(code || "").toUpperCase(); }
+/** One chart from several: a song scores its distance from the bottom in every chart it is in. */
+export function mergeCharts(lists) {
+  const score = new Map(), longest = Math.max(0, ...lists.map((l) => l.length));
+  for (const list of lists) {
+    list.forEach((s, i) => {
+      const k = fold(s.artist) + "|" + fold(s.title), hit = score.get(k);
+      if (hit) { hit.points += longest - i; hit.charts++; } else score.set(k, { song: s, points: longest - i, charts: 1 });
+    });
+  }
+  return [...score.values()].sort((a, b) => b.points - a.points).map((x) => ({ ...x.song, charts: x.charts }));
+}
 const SEARCH = "https://itunes.apple.com/search";
 
 const fold = (s) => (s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
