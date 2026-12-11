@@ -27,6 +27,7 @@ const ICON = {
   more: "M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z",
   lists: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2A3 3 0 1018 22a3 3 0 002-2.8V13h3v-2z",
   gear: "M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z",
+  tools: "M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z",
   find: "M11 4a7 7 0 015.6 11.2l4.1 4.1-1.4 1.4-4.1-4.1A7 7 0 1111 4zm0 2a5 5 0 100 10 5 5 0 000-10zm-1 2h2v2h2v2h-2v2h-2v-2H8v-2h2z",
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
@@ -1068,6 +1069,198 @@ $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", 
 $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
 
+// ---------- library tools on the PC: import, duplicates, low quality ----------
+const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
+const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
+                filter: "all", dups: [], keep: new Map(), low: [], lowPick: new Set() };
+async function postJson(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "error " + r.status);
+  return j;
+}
+function toolsTab(tab) {
+  tools.tab = tab;
+  for (const [id, t] of [["tTabImport", "import"], ["tTabDup", "dup"], ["tTabLow", "low"]]) $(id).setAttribute("aria-pressed", String(tools.tab === t));
+  $("tImportBox").classList.toggle("hide", tab !== "import"); $("tLowBox").classList.toggle("hide", tab !== "low");
+  if (tab === "dup") loadDups();
+  renderTools();
+}
+function follow(job, done) {                       // poll a job until it ends
+  clearInterval(tools.timer);
+  tools.job = job; $("tProgress").classList.remove("hide");
+  const tick = async () => {
+    let j;
+    try { j = await (await fetch("api/jobs/" + job.id, { cache: "no-store" })).json(); } catch (e) { return; }
+    tools.job = j;
+    $("tBar").value = j.total ? j.done / j.total : 0; if (!j.total) $("tBar").removeAttribute("value");
+    $("tStatus").textContent = j.total ? `${j.message || "Working"} · ${j.done} / ${j.total}` : j.message || "Working…";
+    if (j.state === "running") return;
+    clearInterval(tools.timer); $("tProgress").classList.add("hide"); $("tBar").value = 0;
+    if (j.state === "failed" || j.state === "stopped") {
+      renderTools(); $("tStatus").textContent = j.state === "failed" ? "Stopped: " + j.error : "Stopped."; return;
+    }
+    done(j);
+  };
+  tools.timer = setInterval(tick, 600); tick();
+}
+$("tStop").onclick = () => { if (tools.job) postJson("api/jobs/" + tools.job.id, { action: "stop" }).catch(() => {}); };
+function renderPlaces() {
+  const box = $("tPlaces"); box.replaceChildren();
+  for (const p of (tools.places && tools.places.places) || []) {
+    const b = document.createElement("button"); b.textContent = p.name; b.title = p.path;
+    b.onclick = () => { $("tFolder").value = p.path; $("tDisk").checked = /^[A-Z]:\\?$/i.test(p.path) || p.name === "Documents" || p.name === "OneDrive"; };
+    box.append(b);
+  }
+}
+$("tools").onclick = () => { renderPlaces(); toolsTab(tools.tab); $("toolsDialog").showModal(); };
+$("tClose").onclick = () => $("toolsDialog").close();
+$("tTabImport").onclick = () => toolsTab("import");
+$("tTabDup").onclick = () => toolsTab("dup");
+$("tTabLow").onclick = () => toolsTab("low");
+$("tScan").onclick = async () => {
+  const folder = $("tFolder").value.trim(); if (!folder) { $("tFolder").focus(); return; }
+  tools.scan = null; renderTools();
+  try {
+    const job = await postJson("api/tools/import/scan", { folder, disk: $("tDisk").checked, checkFake: $("tFake").checked });
+    follow(job, (j) => {
+      tools.scan = j.result; tools.scanId = j.id; tools.filter = "all"; tools.names = new Map();
+      tools.choice = new Map(j.result.items.map((it) => [it.n, it.action]));
+      renderTools();
+    });
+  } catch (e) { $("tStatus").textContent = e.message; }
+};
+function importCounts() {
+  const c = { all: 0, upgrade: 0, copy: 0, skip: 0 };
+  for (const it of tools.scan.items) { c.all++; c[tools.choice.get(it.n)]++; }
+  return c;
+}
+function importRow(it) {
+  const row = document.createElement("div"); row.className = "frow";
+  const name = tools.names.get(it.n) || { artist: it.artist, title: it.title };
+  const text = document.createElement("div"); text.className = "text";
+  const title = document.createElement("div"); title.className = "title"; title.textContent = name.title || "(no title)";
+  const sub = document.createElement("div"); sub.className = "artist";
+  sub.textContent = [name.artist || "Unknown artist", it.ext.replace(".", "").toUpperCase(), it.kbps ? it.kbps + " kbps" : "", it.duration ? clock(it.duration) : ""].filter(Boolean).join(" · ");
+  const why = document.createElement("div"); why.className = "state"; why.textContent = (tools.names.has(it.n) ? "Name corrected by you" : it.reason) + " — " + it.path; why.title = it.path;
+  text.append(title, sub, why);
+  const edit = document.createElement("button"); edit.textContent = "✎"; edit.title = "Correct the name"; edit.setAttribute("aria-label", "Correct the name");
+  edit.onclick = () => {
+    const v = prompt("Artist - Title", `${name.artist || ""} - ${name.title || ""}`); if (!v) return;
+    const [a, ...t] = v.split(" - "); const fixed = { artist: a.trim(), title: t.join(" - ").trim() };
+    if (!fixed.artist || !fixed.title) { toast("Write it as Artist - Title"); return; }
+    tools.names.set(it.n, fixed);
+    if (tools.choice.get(it.n) === "skip" && !it.reason.startsWith("Already")) tools.choice.set(it.n, "copy");
+    renderTools();
+  };
+  const sel = document.createElement("select"); sel.setAttribute("aria-label", "What to do");
+  for (const a of ["copy", "upgrade", "skip"]) { const o = document.createElement("option"); o.value = a; o.textContent = ACTION_LABEL[a]; sel.append(o); }
+  sel.value = tools.choice.get(it.n);
+  sel.onchange = () => { tools.choice.set(it.n, sel.value); renderTools(); };
+  row.append(text, edit, sel);
+  return row;
+}
+function renderImport() {
+  const sc = tools.scan;
+  $("tFilters").classList.toggle("hide", !sc); $("tGo").classList.toggle("hide", !sc);
+  $("tImportBox").classList.toggle("hide", !!sc || (tools.job && tools.job.state === "running" && tools.job.kind === "import-scan"));
+  if (!sc) { $("tList").replaceChildren(); return; }
+  const c = importCounts();
+  const f = $("tFilters"); f.replaceChildren();
+  for (const [k, label] of [["all", "All"], ["upgrade", "Better copy"], ["copy", "Copy in"], ["skip", "Skip"]]) {
+    const b = document.createElement("button"); b.textContent = `${label} ${c[k]}`; b.setAttribute("aria-pressed", String(tools.filter === k));
+    b.onclick = () => { tools.filter = k; renderTools(); }; f.append(b);
+  }
+  const again = document.createElement("button"); again.textContent = "Another folder…";
+  again.onclick = () => { tools.scan = null; renderTools(); }; f.append(again);
+  const shown = sc.items.filter((it) => tools.filter === "all" || tools.choice.get(it.n) === tools.filter);
+  $("tList").replaceChildren(...shown.slice(0, 500).map(importRow));
+  $("tStatus").textContent = sc.items.length
+    ? `${sc.items.length} file(s) in ${sc.folder}` + (sc.short ? ` · ${sc.short} short sound(s) left out` : "") + (sc.cut ? ` · ${sc.cut} more not shown` : "") +
+      ". Choose what to do with each; skipped files stay where they are."
+    : "No songs found there.";
+  const n = c.copy + c.upgrade;
+  $("tGo").textContent = n ? `Import ${n}` : "Nothing to import"; $("tGo").disabled = !n;
+}
+async function loadDups() {
+  $("tStatus").textContent = "Looking for songs you have more than once…"; tools.dups = [];
+  try { tools.dups = await (await fetch("api/tools/duplicates", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  tools.keep = new Map(tools.dups.map((g, i) => [i, g[0].id]));
+  renderTools();
+}
+function dupExtras() { return tools.dups.flatMap((g, i) => g.filter((x) => x.id !== tools.keep.get(i)).map((x) => x.id)); }
+function renderDups() {
+  const box = $("tList"); box.replaceChildren();
+  tools.dups.forEach((g, i) => {
+    const grp = document.createElement("div"); grp.className = "dgroup";
+    const h = document.createElement("h4"); h.textContent = `${g[0].title} · ${g[0].artist || "Unknown artist"}`; grp.append(h);
+    for (const x of g) {
+      const row = document.createElement("label"); row.className = "frow";
+      const r = document.createElement("input"); r.type = "radio"; r.name = "dup" + i; r.checked = tools.keep.get(i) === x.id;
+      r.onchange = () => { tools.keep.set(i, x.id); renderTools(); };
+      const text = document.createElement("div"); text.className = "text";
+      const t = document.createElement("div"); t.className = "title"; t.textContent = x.file;
+      const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = `${x.format.toUpperCase()} · ${size(x.size)}` + (r.checked ? " · keep" : " · moved aside");
+      text.append(t, sub);
+      const play = document.createElement("button"); play.textContent = "▶"; play.setAttribute("aria-label", "Listen"); play.onclick = (e) => { e.preventDefault(); startFrom(x.id); };
+      row.append(r, text, play); grp.append(row);
+    }
+    box.append(grp);
+  });
+  const n = dupExtras().length;
+  $("tStatus").textContent = tools.dups.length ? `${tools.dups.length} song(s) with copies · ${n} extra file(s). Extras go to _duplicates in the music folder; nothing is deleted.` : "No duplicates found.";
+  $("tGo").classList.toggle("hide", !n); $("tGo").textContent = `Move ${n} extra(s)`; $("tGo").disabled = !n;
+}
+$("tLowScan").onclick = async () => {
+  tools.low = []; renderTools();
+  try {
+    follow(await postJson("api/tools/quality/scan"), (j) => { tools.low = j.result; tools.lowPick = new Set(j.result.map((x) => x.id)); tools.lowDone = true; renderTools(); });
+  } catch (e) { $("tStatus").textContent = e.message; }
+};
+function renderLow() {
+  $("tList").replaceChildren(...tools.low.map((x) => {
+    const row = document.createElement("label"); row.className = "frow";
+    const box = document.createElement("input"); box.type = "checkbox"; box.checked = tools.lowPick.has(x.id);
+    box.onchange = () => { if (box.checked) tools.lowPick.add(x.id); else tools.lowPick.delete(x.id); renderTools(); };
+    const text = document.createElement("div"); text.className = "text";
+    const t = document.createElement("div"); t.className = "title"; t.textContent = x.title;
+    const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = `${x.artist} · ${x.issue}`;
+    text.append(t, sub);
+    const play = document.createElement("button"); play.textContent = "▶"; play.setAttribute("aria-label", "Listen"); play.onclick = (e) => { e.preventDefault(); startFrom(x.id); };
+    row.append(box, text, play); return row;
+  }));
+  if (tools.lowDone && !(tools.job && tools.job.state === "running")) $("tStatus").textContent = tools.low.length ? `${tools.low.length} song(s) could sound better.` : "All your songs are fine.";
+  const n = tools.lowPick.size;
+  $("tGo").classList.toggle("hide", !tools.low.length); $("tGo").textContent = `Replace ${n}`; $("tGo").disabled = !n;
+}
+function renderTools() {
+  $("tFilters").classList.add("hide"); $("tGo").classList.add("hide");
+  if (!(tools.job && tools.job.state === "running")) $("tStatus").textContent = "";
+  if (tools.tab === "import") renderImport(); else if (tools.tab === "dup") renderDups(); else renderLow();
+}
+$("tGo").onclick = async () => {
+  $("tGo").disabled = true;
+  try {
+    if (tools.tab === "import") {
+      const picks = tools.scan.items.filter((it) => tools.choice.get(it.n) !== "skip")
+        .map((it) => ({ n: it.n, action: tools.choice.get(it.n), ...(tools.names.get(it.n) || {}) }));
+      follow(await postJson("api/tools/import/run", { scan: tools.scanId, picks }), async (j) => {
+        const r = j.result; tools.scan = null; renderTools();
+        $("tStatus").textContent = `${r.copied} copied in · ${r.requested} better cop${r.requested === 1 ? "y" : "ies"} requested (see Find music → Requests) · ${r.failed} failed` +
+          (r.errors.length ? ": " + r.errors.slice(0, 5).join("; ") : "");
+        await reload();
+      });
+    } else if (tools.tab === "dup") {
+      const r = await postJson("api/tools/duplicates", { move: dupExtras() });
+      toast(`Moved ${r.moved} extra(s) to _duplicates` + (r.errors.length ? ` · ${r.errors.length} could not be moved` : ""));
+      await reload(); await loadDups();
+    } else {
+      const r = await postJson("api/tools/quality/replace", { ids: [...tools.lowPick] });
+      toast(`${r.added} better cop${r.added === 1 ? "y" : "ies"} requested`); tools.low = tools.low.filter((x) => !tools.lowPick.has(x.id)); tools.lowPick = new Set(); renderTools();
+    }
+  } catch (e) { toast(e.message); $("tGo").disabled = false; }
+};
+
 // ---------- copies kept on this device (Drive library) ----------
 const kept = {
   map: {}, busy: false, queue: [],
@@ -1267,7 +1460,7 @@ async function showPcSettings() {
   $("pagesLink").href = "https://fahadijaz.github.io/pages/music/";
 }
 async function start() {
-  $("settings").innerHTML = svg("gear");
+  $("settings").innerHTML = svg("gear"); $("tools").innerHTML = svg("tools");
   Object.assign(cloud, await settings.get("cloud", {}));
   driveToken = await settings.get("driveToken", null);
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
@@ -1293,6 +1486,10 @@ async function start() {
     $("addEmpty").onclick = () => reload();
     KEY.lists = "playlistsPc"; KEY.last = "lastPc";
     find.canCollect = !!info.collect;
+    fetch("api/tools/places", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => {      // only answered on this PC
+      if (!j) return;
+      tools.places = j; $("tools").classList.remove("hide"); $("tFake").checked = !!j.checkFake;
+    }).catch(() => {});
     $("emptySettings").classList.add("hide");
     showPcSettings();
   } else if (cloud.mode === "drive") {

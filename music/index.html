@@ -20,6 +20,7 @@
     <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
     <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
     <button id="settings" class="icon" aria-label="Settings: where your music is" title="Settings: where your music is"></button>
+    <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
     <button id="find" class="icon" aria-label="Find music" title="Find music"><span id="findBadge" class="badge hide"></span></button>
     <button id="add" class="primary">Add songs</button>
   </div>
@@ -205,6 +206,32 @@
     <div class="actions"><button id="dOff" class="danger">Disconnect Google Drive on this device</button></div>
   </div>
   <div class="actions"><button id="setClose">Close</button></div>
+</dialog>
+
+<dialog id="toolsDialog" class="wide">
+  <h2>Library tools</h2>
+  <div class="bar tabs">
+    <button id="tTabImport" aria-pressed="true">Import songs</button>
+    <button id="tTabDup" aria-pressed="false">Duplicates</button>
+    <button id="tTabLow" aria-pressed="false">Low quality</button>
+  </div>
+  <div id="tImportBox">
+    <p class="dim">Copies songs from another folder, or from anywhere on this PC, into your library. Nothing there is moved or changed.</p>
+    <div id="tPlaces" class="bar wrap"></div>
+    <label class="line">Folder <input id="tFolder" type="text" autocomplete="off" placeholder="Paste a folder path, or pick one above"></label>
+    <label class="check"><input id="tDisk" type="checkbox"> Search the whole folder like a disk: skip system and program folders, and sounds under a minute</label>
+    <label class="check"><input id="tFake" type="checkbox"> Check for fake high bitrates (slower)</label>
+    <div class="bar"><button id="tScan" class="primary">Look for songs</button></div>
+  </div>
+  <div id="tLowBox" class="hide">
+    <p class="dim">Finds songs below the bitrate limit, or that sound converted from a low-quality copy. Ticked songs are downloaded again; the old file is kept in _replaced in the music folder and comes back if the download fails.</p>
+    <div class="bar"><button id="tLowScan" class="primary">Check my songs</button></div>
+  </div>
+  <div id="tProgress" class="hide"><progress id="tBar" max="1" value="0"></progress> <button id="tStop">Stop</button></div>
+  <p id="tStatus" class="status" role="status"></p>
+  <div id="tFilters" class="bar tabs hide"></div>
+  <div id="tList" class="flist"></div>
+  <div class="actions"><button id="tClose">Close</button><button id="tGo" class="primary hide"></button></div>
 </dialog>
 
 <dialog id="findDialog" class="wide">

@@ -1,5 +1,5 @@
 /* Keeps the player usable without internet. Network first, so a new version always wins; the saved copy is the fallback. */
-var CACHE = "music-v6";
+var CACHE = "music-v7";
 var FILES = ["./", "app.css", "app.js", "db.js", "tags.js", "library.js", "language.js", "find.js", "drive.js", "qr.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

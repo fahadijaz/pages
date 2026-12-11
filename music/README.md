@@ -49,7 +49,7 @@ Sign-in lasts about an hour; the page then signs in again by itself (a short tri
 
 ## On a PC with the desktop app
 
-The ShazamDownloader repository serves this same page from the PC (`python webserver.py`, a copy in `web/player/`). The page then notices the PC (it answers `api/info`) and shows the PC's music folder instead of the browser's own library, sharing favourites, play counts and languages with the desktop app. On the PC, Find music also has **Links** (paste playlists, albums or song links and tick the tracks to get) and **Shazam CSV** (get the songs the CSV still lacks; the CSV's status column is filled in as they finish). Keep the two copies the same.
+The ShazamDownloader repository serves this same page from the PC (`python webserver.py`, a copy in `web/player/`). The page then notices the PC (it answers `api/info`) and shows the PC's music folder instead of the browser's own library, sharing favourites, play counts and languages with the desktop app. On the PC, Find music also has **Links** (paste playlists, albums or song links and tick the tracks to get) and **Shazam CSV** (get the songs the CSV still lacks; the CSV's status column is filled in as they finish). A browser on the PC itself also gets **Library tools** (wrench): import songs from any folder or a whole drive, move duplicate files aside, and replace low-quality songs with better copies. Keep the two copies the same.
 
 ## Limits
 
