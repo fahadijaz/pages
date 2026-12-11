@@ -59,6 +59,25 @@ main { flex: 1; overflow-y: auto; position: relative; -webkit-overflow-scrolling
 .row .icon { width: 52px; min-width: 52px; }
 .row .fav[aria-pressed="true"] { color: var(--fav); }
 #empty { text-align: center; padding: 12vh 24px; }
+.choices.center { justify-content: center; }
+.choices.center button { flex: 0 1 260px; }
+.steps { padding-left: 22px; }
+.steps > li { margin: 6px 0; }
+.steps details { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.steps details[open] { background: #141a22; }
+.steps summary { cursor: pointer; font-weight: 600; min-height: 36px; padding-top: 4px; }
+.steps summary.done::after { content: "  ✓"; color: var(--accent); }
+.steps ol, .steps ul { padding-left: 20px; }
+.steps li li { margin: 8px 0; }
+dialog a { color: var(--accent); }
+.copyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+code { font: 15px/1.4 ui-monospace, Consolas, monospace; background: #0b0f14; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px;
+       word-break: break-all; }
+button.copy { min-height: 40px; padding: 4px 12px; }
+#dQrWrap { background: #fff; display: inline-block; padding: 12px; border-radius: 12px; }
+#dQr { display: block; image-rendering: pixelated; }
+.path { word-break: break-all; }
+#setModes button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .banner { margin-top: 8px; padding: 8px 10px; border-radius: 14px; background: #15303a; flex-wrap: wrap; }
 .banner .bText { flex: 1 1 200px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .banner button { min-height: 44px; padding: 6px 14px; }
@@ -82,7 +101,8 @@ footer.idle #seek { visibility: hidden; }
 dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--txt); padding: 20px; }
 dialog::backdrop { background: rgba(0, 0, 0, .6); }
 dialog.wide { width: min(900px, 96vw); max-height: 94vh; }
-dialog.wide[open] { display: flex; flex-direction: column; }
+dialog { max-height: 94vh; overflow-y: auto; }
+#findDialog[open] { display: flex; flex-direction: column; overflow: hidden; }
 .tabs { margin-top: 10px; flex-wrap: wrap; }
 .tabs button { min-height: 44px; padding: 6px 14px; }
 .tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

@@ -9,10 +9,12 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `db.js` | Storage. Song details and cover thumbnails in IndexedDB; audio in the browser's private file store, or IndexedDB where that cannot be written. |
 | `tags.js` | Reads title, artist, album, year, genre and cover from MP3 (ID3v2.2 to 2.4), M4A and FLAC. Falls back to the file name. |
 | `language.js` | Works out each song's language from its writing, a few known artists, title words and the artist's other songs. Same rules and word lists as the desktop collector. |
+| `drive.js` | Google Drive as the library: sign-in with the user's own sign-in ID (redirect flow, no pop-up), listing the music folder and its subfolders, streaming, small files in `_player/`, uploads. |
+| `qr.js` | QR code generator (Kazuhiko Arase, MIT) for the setup code shown to other devices. |
 | `find.js` | Finding music to add: catalogue search and top songs (iTunes) in the shape the Find screen shows, request state labels. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
-| `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs`, `node music/dev/test_find.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
+| `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs`, `node music/dev/test_find.mjs`, `node music/dev/test_drive.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
 
 ## Using it
 
@@ -25,6 +27,24 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 - **Find music** (magnifier with a plus): search the catalogue by song, artist or album, or open *Top songs* for a country; ▶ plays a 30-second sample. *Get* asks for the song. When the page runs on a PC with the desktop app, the PC downloads it at once and shows progress under *Requests*. Elsewhere the request waits on the device until the shared music folder is connected.
 - **Search** matches every word against title, artist, album and language. **Sort** by recently added, recently played, title, artist, album or most played.
 - The last song and position come back (paused) on the next visit.
+
+## Google Drive
+
+Settings (gear) → **Google Drive** walks through the setup with links and copy buttons:
+
+1. Put the music folder in Google Drive on the PC (Google Drive for desktop) and make it the desktop app's download folder.
+2. Create your own sign-in ID in Google Cloud: a project, the Drive API switched on, the sign-in screen in *Testing* with yourself as test user, and a *Web application* client whose JavaScript origin and redirect address are the two shown on the page.
+3. Paste the Client ID, sign in, choose the music folder.
+4. Show the setup code on other devices (scan, then sign in there).
+
+Then every device plays the same songs straight from Drive (a service worker adds the sign-in to each request, so songs stream and seek without being downloaded first), covers are read from the start of each file and kept, and:
+
+- favourites, languages and plays are sent to the PC as small files in `_player/requests/`; the PC applies them and publishes `_player/library.json` (names, albums, languages, favourites, plays) for every device;
+- playlists live in `_player/playlists.json`, shared by all devices and the PC;
+- *Get* in Find music leaves a request there; the PC downloads it while its web player server runs and reports progress in `_player/requests_status.json`;
+- *Add songs* uploads to the music folder, named the way the PC names its songs.
+
+Sign-in lasts about an hour; the page then signs in again by itself (a short trip to Google and back).
 
 ## On a PC with the desktop app
 

@@ -155,3 +155,21 @@ export const playlists = {
   /** Drop ids of songs that no longer exist. */
   prune: (list, known) => list.map((p) => ({ ...p, ids: p.ids.filter((s) => known.has(s)) })),
 };
+
+/**
+ * Playlists as stored in a shared file use each song's path in the music folder, because song ids differ
+ * between devices. These two turn one form into the other. Paths not found (a song not synced yet) are kept
+ * aside in "missing" and written back, so a device never drops songs it cannot see.
+ */
+export function listsFromFiles(stored, songs) {
+  const byFile = new Map(songs.filter((s) => s.file).map((s) => [s.file, s.id]));
+  return (Array.isArray(stored) ? stored : []).filter((p) => p && p.id && Array.isArray(p.files)).map((p) => ({
+    id: String(p.id), name: String(p.name || "Playlist"),
+    ids: p.files.map((f) => byFile.get(f)).filter(Boolean),
+    missing: p.files.filter((f) => !byFile.has(f)),
+  }));
+}
+export function listsToFiles(lists, songs) {
+  const byId = new Map(songs.map((s) => [s.id, s.file]));
+  return lists.map((p) => ({ id: p.id, name: p.name, files: [...p.ids.map((id) => byId.get(id)).filter(Boolean), ...(p.missing || [])] }));
+}

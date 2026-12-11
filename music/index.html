@@ -19,6 +19,7 @@
     </div>
     <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
     <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
+    <button id="settings" class="icon" aria-label="Settings: where your music is" title="Settings: where your music is"></button>
     <button id="find" class="icon" aria-label="Find music" title="Find music"><span id="findBadge" class="badge hide"></span></button>
     <button id="add" class="primary">Add songs</button>
   </div>
@@ -41,9 +42,10 @@
 <main id="scroller" tabindex="-1">
   <div id="rows"></div>
   <div id="empty" class="hide">
-    <h2>No songs here yet</h2>
-    <p>Songs you add are copied into this browser and play without internet.</p>
-    <button id="addEmpty" class="primary big">Add songs</button>
+    <h2 id="emptyTitle">No songs here yet</h2>
+    <p id="emptyText">Songs you add are copied into this browser and play without internet.</p>
+    <div class="choices center"><button id="addEmpty" class="primary big">Add songs</button>
+      <button id="emptySettings" class="big">Use Google Drive</button></div>
   </div>
 </main>
 
@@ -128,6 +130,77 @@
   <div class="actions"><button id="ldAuto">Work it out automatically</button><button id="ldClose">Close</button></div>
 </dialog>
 
+<dialog id="setDialog" class="wide">
+  <h2>Where your music is</h2>
+
+  <div id="setPc" class="hide">
+    <p>This page runs on your PC and shows this music folder:</p>
+    <p class="path"><b id="pcFolder"></b> <span id="pcCloud" class="chip"></span></p>
+    <label class="line">Use another folder
+      <input id="pcFolderIn" type="text" autocomplete="off" placeholder="Paste a folder path, e.g. G:\My Drive\Music">
+      <button id="pcFolderSet">Use it</button></label>
+    <p id="pcStatus" class="status" role="status"></p>
+    <p class="dim">For the same library on your phone or in the car, the folder must be inside Google Drive (step 1 below).
+       Then open <a id="pagesLink" target="_blank" rel="noopener">the online player</a> on this PC and connect Google Drive there (steps 2 to 6).
+       Keep this window's program (webserver.py) running: it downloads what other devices ask for and keeps their library list up to date.</p>
+  </div>
+
+  <div id="setModes" class="choices">
+    <button id="modeBrowser" class="big" aria-pressed="true">This browser only</button>
+    <button id="modeDrive" class="big" aria-pressed="false">Google Drive</button>
+  </div>
+  <p id="modeInfo" class="dim"></p>
+
+  <div id="drivePanel" class="hide">
+    <p id="dState" class="status" role="status"></p>
+    <ol class="steps">
+      <li><details id="st1"><summary>Put your music folder in Google Drive <span class="dim">(on your PC, once)</span></summary>
+        <ol>
+          <li>Install <a href="https://www.google.com/drive/download/" target="_blank" rel="noopener">Google Drive for desktop</a> and sign in with your Google account.</li>
+          <li>In File Explorer open <b>Google Drive → My Drive</b> and make a folder, for example <b>Music</b>.</li>
+          <li>Move your songs into it, then choose it as the download folder in the desktop app (the Folder pill, or Settings on the PC's player page). Everything the PC downloads from now on is uploaded by Drive on its own.</li>
+          <li>A free Google account has 15 GB, shared with Gmail and Google Photos.</li>
+        </ol></details></li>
+      <li><details id="st2"><summary>Create your own sign-in ID <span class="dim">(once, about 10 minutes)</span></summary>
+        <p class="dim">The player has no company behind it, so it uses a sign-in ID that belongs to you. Use the same Google account as your music.</p>
+        <ol>
+          <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">New project</a> in Google Cloud. Name it <b>Music player</b> and press <b>Create</b>. Check that it is the project shown at the top of the page.</li>
+          <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> and press <b>Enable</b>.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> and press <b>Get started</b>. App name: <b>Music player</b>; support email: yours. Audience: <b>External</b>. Contact email: yours. Agree, then <b>Create</b>.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>. Under <b>Test users</b> press <b>Add users</b>, enter your own Gmail address and save. Leave the app in <b>Testing</b>: only the people on this list can sign in.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">Create client</a>. Application type: <b>Web application</b>; name: <b>Music player</b>.
+            <div class="copyrow">Under <b>Authorized JavaScript origins</b> press <b>Add URI</b> and paste: <code id="cOrigin"></code> <button class="copy" data-copy="cOrigin">Copy</button></div>
+            <div class="copyrow">Under <b>Authorized redirect URIs</b> press <b>Add URI</b> and paste: <code id="cRedirect"></code> <button class="copy" data-copy="cRedirect">Copy</button></div>
+            Press <b>Create</b>.</li>
+          <li>Copy the <b>Client ID</b> it shows (it ends with <code>.apps.googleusercontent.com</code>). The client secret is not needed; do not paste it anywhere.</li>
+        </ol></details></li>
+      <li><details id="st3"><summary>Paste your sign-in ID</summary>
+        <label class="line"><input id="dClient" type="text" autocomplete="off" spellcheck="false" placeholder="123456-abc.apps.googleusercontent.com">
+          <button id="dClientSave">Save</button></label>
+        <p class="dim">Changed your mind about the address of this page? The two addresses in step 2 must match it exactly.</p></details></li>
+      <li><details id="st4"><summary>Sign in to Google Drive</summary>
+        <div class="choices"><button id="dSignIn" class="primary big">Sign in with Google</button></div>
+        <ul class="dim">
+          <li>Google first says <b>Google hasn't verified this app</b>: the app is your own and still in testing. Press <b>Continue</b> (sometimes under <b>Advanced</b>).</li>
+          <li>Tick the box for <b>Google Drive</b> access. The player needs it to read the songs your PC uploads and to leave your song requests in the music folder. It never deletes anything.</li>
+          <li>Sign-in lasts about an hour; after that the page signs you in again by itself, which takes a moment.</li>
+        </ul></details></li>
+      <li><details id="st5"><summary>Choose the music folder</summary>
+        <label class="line"><input id="dFolderQ" type="text" autocomplete="off" placeholder="Folder name, e.g. Music"><button id="dFolderFind">Find</button></label>
+        <div id="dFolders" class="choices column"></div>
+        <label class="line">or paste its Drive link <input id="dFolderLink" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/…"><button id="dFolderUse">Use it</button></label>
+      </details></li>
+      <li><details id="st6"><summary>Your phone, tablet or car</summary>
+        <p>Scan this code with the other device (or open the link there), then press <b>Sign in</b> on it. The link holds your sign-in ID and folder, not your password.</p>
+        <div id="dQrWrap"><canvas id="dQr" width="10" height="10"></canvas></div>
+        <div class="copyrow"><code id="dLink"></code> <button class="copy" data-copy="dLink">Copy link</button></div>
+      </details></li>
+    </ol>
+    <div class="actions"><button id="dOff" class="danger">Disconnect Google Drive on this device</button></div>
+  </div>
+  <div class="actions"><button id="setClose">Close</button></div>
+</dialog>
+
 <dialog id="findDialog" class="wide">
   <h2>Find music</h2>
   <div class="bar">
@@ -180,6 +253,7 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 <audio id="audio" preload="auto"></audio>
+<script src="qr.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

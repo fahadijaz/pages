@@ -1,6 +1,6 @@
 // Run: node music/dev/test_library.mjs
 import assert from "node:assert/strict";
-import { view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists } from "../library.js";
+import { view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
 
 const S = (id, title, artist, extra = {}) => ({ id, title, artist, album: "", added: 0, plays: 0, fav: false, ...extra });
 const all = [S("1", "Blå Øyne", "Åse", { added: 3 }), S("2", "Firestone", "Kygo", { added: 5, fav: true, plays: 4 }), S("3", "Alone", "Alan Walker", { added: 1, plays: 9 })];
@@ -59,4 +59,11 @@ assert.deepEqual(playlists.prune(pl, new Set(["c"]))[0].ids, ["c"]);
 assert.deepEqual(playlists.remove(pl, "p1"), []);
 assert.equal(m3u([{ title: "Firestone", artist: "Kygo", duration: 271.4, file: "sub\\Firestone - Kygo.mp3" }, { title: "X", artist: "", file: "" }]),
   "#EXTM3U\n#EXTINF:271,Kygo - Firestone\nsub/Firestone - Kygo.mp3\n#EXTINF:-1,X\nX\n");
+
+const songsA = [{ id: "a1", file: "Kygo/One.mp3" }, { id: "a2", file: "Two.mp3" }];
+const stored = [{ id: "p1", name: "Drive", files: ["Two.mp3", "Gone.mp3", "Kygo/One.mp3"] }, { name: "bad" }, null];
+const lists = listsFromFiles(stored, songsA);
+assert.deepEqual(lists, [{ id: "p1", name: "Drive", ids: ["a2", "a1"], missing: ["Gone.mp3"] }]);
+assert.deepEqual(listsToFiles(playlists.take(lists, "p1", "a2"), songsA), [{ id: "p1", name: "Drive", files: ["Kygo/One.mp3", "Gone.mp3"] }]);
+assert.deepEqual(listsFromFiles("x", songsA), []);
 console.log("library: all checks passed");

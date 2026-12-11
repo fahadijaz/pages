@@ -3,9 +3,10 @@
 // is served by the desktop app's local server (it answers "api/info").
 import { songs as songStore, covers, audio as audioStore, settings, space, protect } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
-import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists } from "./library.js";
+import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
 import { SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
+import { Drive, PLAYER_DIR, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
 const ROW = 76;                 // px, matches --row in app.css
@@ -25,6 +26,7 @@ const ICON = {
   heartOff: "M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.5 11.2L12 21l1.5-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6l-.1.1-.1-.1C7.1 14.2 4 11.4 4 8.5 4 6.5 5.5 5 7.5 5c1.5 0 3 1 3.6 2.4h1.9C13.5 6 15 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.9-3.1 5.7-7.9 10.1z",
   more: "M12 8a2 2 0 100-4 2 2 0 000 4zm0 2a2 2 0 100 4 2 2 0 000-4zm0 6a2 2 0 100 4 2 2 0 000-4z",
   lists: "M3 6h12v2H3zm0 5h12v2H3zm0 5h8v2H3zm14-5v8.2A3 3 0 1018 22a3 3 0 002-2.8V13h3v-2z",
+  gear: "M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z",
   find: "M11 4a7 7 0 015.6 11.2l4.1 4.1-1.4 1.4-4.1-4.1A7 7 0 1111 4zm0 2a5 5 0 100 10 5 5 0 000-10zm-1 2h2v2h2v2h-2v2h-2v-2H8v-2h2z",
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
@@ -67,6 +69,8 @@ const local = {
     await songStore.put(song);
   },
   async remove(song) { await Promise.all([audioStore.remove(song.id), covers.remove(song.id), songStore.remove(song.id)]); },
+  loadLists: () => settings.get("playlists", []),
+  saveLists: (list) => settings.set("playlists", list),
 };
 const desktop = {
   name: "desktop", folder: "",
@@ -83,7 +87,198 @@ const desktop = {
     Object.assign(song, await r.json());
   },
   async remove() { throw new Error("Songs on the PC are removed with the desktop app."); },
+  async loadLists() {
+    let stored = [];
+    try { const r = await fetch("api/playlists", { cache: "no-store" }); if (r.ok) stored = (await r.json()).playlists || []; } catch (e) { /* none yet */ }
+    if (!stored.length) {                                   // playlists made before they were kept as a file on the PC
+      const old = await settings.get("playlistsPc", []);
+      if (old.length) { await this.saveLists(old); await settings.set("playlistsPc", []); return old; }
+    }
+    return listsFromFiles(stored, state.all);
+  },
+  async saveLists(list) {
+    const r = await fetch("api/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify({ playlists: listsToFiles(list, state.all) }) });
+    if (!r.ok) throw new Error("not saved");
+  },
 };
+
+// ---------- Google Drive: sign-in and the library in the Drive music folder ----------
+const cloud = { mode: "browser", clientId: "", folderId: "", folderName: "", email: "" };   // saved as "cloud"
+let driveToken = null;                                                                      // {token, expires}
+const auth = {
+  async signIn({ silent = false } = {}) {
+    if (!looksLikeClientId(cloud.clientId)) { openSettings(); toast("Add your sign-in ID first"); return; }
+    if (state.current) await settings.set(KEY.last, { id: state.current, position: player.currentTime || 0 });
+    const st = newId();
+    sessionStorage.setItem("authState", st);
+    if (silent) sessionStorage.setItem("authSilent", "1"); else sessionStorage.removeItem("authSilent");
+    location.assign(authUrl(cloud.clientId, pageAddress(location), st, { hint: cloud.email, silent }));
+  },
+  /** A valid token, or null (a quiet sign-in is then started once; the page leaves and comes back). */
+  async token() {
+    if (tokenValid(driveToken)) return driveToken.token;
+    if (looksLikeClientId(cloud.clientId) && navigator.onLine !== false && !sessionStorage.getItem("authSilentFailed")) await auth.signIn({ silent: true });
+    return null;
+  },
+  /** Called at start: take a sign-in answer from the address, if there is one. */
+  async takeAnswer() {
+    const a = parseAnswer(location.hash);
+    if (!a) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    const expected = sessionStorage.getItem("authState"), silent = sessionStorage.getItem("authSilent");
+    sessionStorage.removeItem("authState"); sessionStorage.removeItem("authSilent");
+    if (!expected || a.state !== expected) { toast("Sign-in answer ignored (it was not started here)"); return; }
+    if (a.error) {
+      sessionStorage.setItem("authSilentFailed", "1");
+      if (!silent) toast(a.error === "access_denied" ? "Sign-in cancelled" : "Sign-in failed: " + a.error);
+      return;
+    }
+    if (!a.full) toast("Drive access was not ticked, so songs cannot be read. Sign in again and tick it.");
+    sessionStorage.removeItem("authSilentFailed");
+    driveToken = { token: a.token, expires: a.expires };
+    await settings.set("driveToken", driveToken);
+  },
+};
+async function api() {
+  const t = await auth.token();
+  if (!t) throw new Error("signed out of Google Drive");
+  return new Drive(t);
+}
+const driveCovers = [];                       // songs waiting for their cover to be read (a few at a time)
+let coverJobs = 0;
+const drive = {
+  name: "drive", playerId: null, boxId: "", listsId: "", overlay: {}, nameOrder: "title-artist",
+  async list() {
+    if (!cloud.folderId) throw new Error("choose your music folder in Settings");
+    const d = await api();
+    const { songs, playerId } = await d.library(cloud.folderId);
+    this.playerId = playerId;
+    let index = new Map(), order = state.nameOrder;
+    if (playerId) {
+      const f = await d.child(playerId, "library.json");
+      if (f) {
+        try {
+          const j = await d.json(f.id);
+          index = new Map((j.songs || []).map((x) => [x.file, x]));
+          if (j.nameFormat) order = j.nameFormat === "artist_title" ? "artist-title" : "title-artist";
+          this.nameOrder = order;
+        } catch (e) { /* an index being written right now: use file names this time */ }
+      }
+    }
+    this.overlay = await settings.get("driveOverlay", {});
+    let overlayChanged = false;
+    const out = songs.map((f) => {
+      const m = index.get(f.file);
+      const guess = fromFileName(f.name, order);
+      const s = { id: f.id, file: f.file, title: m ? m.title : guess.title, artist: m ? m.artist : guess.artist, album: m?.album || "",
+                  year: m?.year || "", genre: m?.genre || "", duration: m?.duration || 0, size: f.size, ext: f.name.split(".").pop().toLowerCase(),
+                  added: m?.added || f.modified, fav: !!m?.fav, plays: m?.plays || 0, lastPlayed: m?.lastPlayed || 0,
+                  lang: m?.lang || "", indexed: !!m };
+      if (m) { s.langs = m.langs || []; s.langSource = m.langSource || ""; }
+      const o = this.overlay[f.file];
+      if (o) {                                // a change sent from here that the PC has not taken in yet
+        if ("fav" in o) { if (m && m.fav === o.fav) { delete o.fav; overlayChanged = true; } else s.fav = o.fav; }
+        if ("lang" in o) {
+          if (m && (m.lang || "") === o.lang) { delete o.lang; overlayChanged = true; }
+          else { s.lang = o.lang; delete s.langs; s.indexed = false; }
+        }
+        if (!Object.keys(o).length) delete this.overlay[f.file];
+      }
+      return s;
+    });
+    if (overlayChanged) settings.set("driveOverlay", this.overlay);
+    return out;
+  },
+  async audioUrl(song) {
+    const t = await auth.token();
+    if (!t) return null;
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {     // streams with seeking; the token stays on this device
+      return { url: "drive-stream?id=" + encodeURIComponent(song.id) + "&t=" + encodeURIComponent(t), owned: false };
+    }
+    toast("Loading the song…");
+    const blob = await (await new Drive(t).get(song.id)).blob();
+    return { url: URL.createObjectURL(blob), owned: true };
+  },
+  coverUrl(song) {
+    const key = "d:" + song.id;
+    if (coverUrls.has(key)) return Promise.resolve(coverUrls.get(key));
+    if (!this.pending.has(key)) this.pending.set(key, this.readCover(song, key).finally(() => this.pending.delete(key)));
+    return this.pending.get(key);
+  },
+  pending: new Map(),
+  async readCover(song, key) {
+    const known = await covers.get(key);
+    if (known === null) return null;                      // looked before: no cover in the file
+    let blob = known;
+    if (!blob) {
+      if (!tokenValid(driveToken)) return null;
+      blob = await new Promise((resolve) => { driveCovers.push({ song, resolve }); pumpCovers(); });
+      if (blob === undefined) return null;                // not readable now: try again another time
+      await covers.put(key, blob);
+      if (!blob) return null;
+    }
+    const url = URL.createObjectURL(blob);
+    coverUrls.set(key, url);
+    return url;
+  },
+  async change(song, ch) {
+    const msg = { type: "change", file: song.file };
+    if ("fav" in ch) { song.fav = ch.fav; msg.fav = ch.fav; }
+    if ("lang" in ch) { song.lang = ch.lang || ""; msg.lang = ch.lang || ""; delete song.langs; song.indexed = false; }
+    if (ch.played) { song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now(); msg.played = true; }
+    if ("fav" in ch || "lang" in ch) {
+      const o = this.overlay[song.file] || (this.overlay[song.file] = {});
+      if ("fav" in ch) o.fav = ch.fav;
+      if ("lang" in ch) o.lang = ch.lang || "";
+      await settings.set("driveOverlay", this.overlay);
+    }
+    await this.drop([msg]);
+  },
+  /** Leave messages for the PC in the music folder's request box (_player/requests). */
+  async drop(items) {
+    const d = await api();
+    if (!this.playerId) this.playerId = await d.folder(cloud.folderId, PLAYER_DIR);
+    if (!this.boxId) this.boxId = await d.folder(this.playerId, "requests");
+    await d.put(this.boxId, `${Date.now()}-${newId().slice(0, 8)}.json`, JSON.stringify(items.length === 1 ? items[0] : { requests: items }));
+  },
+  async remove() { throw new Error("Songs in Google Drive are removed on the PC or in Drive."); },
+  async loadLists() {
+    if (!this.playerId) return [];
+    const d = await api(), f = await d.child(this.playerId, "playlists.json");
+    this.listsId = f ? f.id : "";
+    if (!f) return [];
+    try { return listsFromFiles((await d.json(f.id)).playlists || [], state.all); } catch (e) { return []; }
+  },
+  async saveLists(list) {
+    const d = await api();
+    if (!this.playerId) this.playerId = await d.folder(cloud.folderId, PLAYER_DIR);
+    const text = JSON.stringify({ updated: new Date().toISOString(), playlists: listsToFiles(list, state.all) }, null, 1);
+    this.listsId = await d.put(this.playerId, "playlists.json", text, "application/json", this.listsId || "");
+  },
+};
+/** Read covers of Drive songs from the start of their files, three at a time. */
+function pumpCovers() {
+  while (coverJobs < 3 && driveCovers.length) {
+    const { song, resolve } = driveCovers.shift();
+    coverJobs++;
+    (async () => {
+      try {
+        const d = new Drive(driveToken.token);
+        let part = await (await d.get(song.id, "bytes=0-524287")).blob();
+        const head = new Uint8Array(await part.slice(0, 10).arrayBuffer());
+        if (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) {           // ID3: fetch the whole tag when it is longer
+          const size = ((head[6] & 0x7f) << 21 | (head[7] & 0x7f) << 14 | (head[8] & 0x7f) << 7 | (head[9] & 0x7f)) + 10;
+          if (size > part.size && size < 16 * 1048576) part = await (await d.get(song.id, `bytes=0-${size}`)).blob();
+        }
+        const tags = await readTags(part);
+        resolve(tags.picture ? await thumbnail(tags.picture) : null);
+      } catch (e) { resolve(undefined); }
+      coverJobs--; pumpCovers();
+    })();
+  }
+}
+
 let source = local;
 // Keys in the settings store; the PC's library keeps its own playlists and last position.
 const KEY = { lists: "playlists", last: "last" };
@@ -118,9 +313,12 @@ async function change(song, ch) {
 
 // ---------- languages ----------
 function assignLanguages() {
-  if (source === local) {           // the PC works languages out itself (it also has the CSV's language column)
-    const profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang })));
-    for (const s of state.all) { const r = classify(s.artist, s.title, s.lang, profile); s.langs = r.languages; s.langSource = r.source; }
+  if (source !== desktop) {         // the PC works languages out itself (it also has the CSV's language column)
+    const profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang || (s.indexed && s.langs ? s.langs[0] : "") })));
+    for (const s of state.all) {
+      if (source === drive && s.indexed) continue;      // the PC's answer, from its library index
+      const r = classify(s.artist, s.title, s.lang, profile); s.langs = r.languages; s.langSource = r.source;
+    }
   }
   const sel = $("langFilter"), counts = languageCounts(state.all);
   sel.replaceChildren(new Option("All languages", ""));
@@ -216,6 +414,7 @@ async function updateCount() {
   const n = state.all.length, shown = state.shown.length;
   const part = n === shown ? `${n} song${n === 1 ? "" : "s"}` : `${shown} of ${n} songs`;
   if (source === desktop) { $("count").textContent = part + " · on this PC"; return; }
+  if (source === drive) { $("count").textContent = part + " · in Google Drive" + (cloud.folderName ? " (" + cloud.folderName + ")" : ""); return; }
   const { used, quota } = await space();
   $("count").textContent = part + (used ? ` · ${size(used)} used` + (quota ? ` of ${size(quota)}` : "") : "");
 }
@@ -237,7 +436,10 @@ $("bShuffle").onclick = () => {
 $("bMore").onclick = () => { const pl = currentList(); if (pl) openPlaylistMenu(pl); };
 
 // ---------- playlists ----------
-async function saveLists(list) { state.lists = list; await settings.set(KEY.lists, list); }
+async function saveLists(list) {
+  state.lists = list;
+  try { await source.saveLists(list); } catch (e) { toast("Playlists not saved: " + e.message); }
+}
 function renderLists() {
   const box = $("plList"); box.replaceChildren();
   if (!state.lists.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No playlists yet. Name one below."; box.append(p); }
@@ -446,7 +648,11 @@ player.addEventListener("timeupdate", () => {
 player.addEventListener("play", setPlayIcon);
 player.addEventListener("pause", setPlayIcon);
 player.addEventListener("ended", () => goNext(false));
-player.addEventListener("error", () => { if (state.current && player.getAttribute("src")) { toast("This song cannot be played here"); goNext(false); } });
+player.addEventListener("error", () => {
+  if (!state.current || !player.getAttribute("src")) return;
+  if (source === drive && !tokenValid(driveToken)) { auth.token(); return; }          // signed out meanwhile: sign in again, then continue
+  toast("This song cannot be played here"); goNext(false);
+});
 $("seek").addEventListener("input", () => { seeking = true; });
 $("seek").addEventListener("change", () => { if (player.duration) player.currentTime = ($("seek").value / 1000) * player.duration; seeking = false; });
 $("play").onclick = togglePlay;
@@ -495,7 +701,7 @@ async function thumbnail(picture) {
 }
 let adding = false;
 async function addFiles(fileList) {
-  if (source !== local) { toast("Add songs on the PC with the desktop app"); return; }
+  if (source === desktop) { toast("Add songs on the PC with the desktop app"); return; }
   if (adding) { toast("Still adding the previous songs"); return; }
   const files = Array.from(fileList).filter((f) => AUDIO_EXT.test(f.name));
   if (!files.length) { $("addStatus").textContent = "No songs in what you chose."; return; }
@@ -503,7 +709,7 @@ async function addFiles(fileList) {
   protect();
   const have = new Set(state.all.map((s) => songKey(s.artist, s.title)));
   const bar = $("addProgress"); bar.hidden = false; bar.max = files.length; bar.value = 0;
-  let added = 0, skipped = 0, failed = 0;
+  let added = 0, skipped = 0, failed = 0, lastError = "";
   for (const file of files) {
     $("addStatus").textContent = `Adding ${bar.value + 1} of ${files.length}: ${file.name}`;
     try {
@@ -512,7 +718,14 @@ async function addFiles(fileList) {
       const title = tags.title || guess.title, artist = tags.artist || (tags.title ? "" : guess.artist);
       const key = songKey(artist, title);
       if (have.has(key)) { skipped++; }
-      else {
+      else if (source === drive) {
+        // Named like the PC names its downloads, so the PC reads artist and title the same way.
+        const clean = (t) => t.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+        const ext = file.name.split(".").pop().toLowerCase();
+        const stem = artist ? (drive.nameOrder === "artist-title" ? `${clean(artist)} - ${clean(title)}` : `${clean(title)} - ${clean(artist)}`) : clean(title);
+        await (await api()).upload(cloud.folderId, file, `${stem || "Song"}.${ext}`);
+        have.add(key); added++;
+      } else {
         const id = newId();
         await audioStore.put(id, file);
         const thumb = tags.picture ? await thumbnail(tags.picture) : null;
@@ -524,16 +737,16 @@ async function addFiles(fileList) {
         state.all.push(song); state.byId.set(id, song); have.add(key); added++;
       }
     } catch (e) {
-      failed++;
+      failed++; lastError = (e && e.message) || String(e);
       if (e && e.name === "QuotaExceededError") { $("addStatus").textContent = "This browser's storage is full."; break; }
     }
     bar.value++;
     if (added && bar.value % 10 === 0) refresh();
   }
   adding = false; bar.hidden = true;
-  const parts = [`${added} added`]; if (skipped) parts.push(`${skipped} already here`); if (failed) parts.push(`${failed} could not be added`);
+  const parts = [`${added} added`]; if (skipped) parts.push(`${skipped} already here`); if (failed) parts.push(`${failed} could not be added (${lastError})`);
   $("addStatus").textContent = parts.join(" · ");
-  refresh();
+  if (source === drive && added) { parts.push("uploaded to Google Drive; your PC adds them to its library"); await reload(); } else refresh();
   if ($("addDialog").open && added && !failed) { $("addDialog").close(); toast(parts.join(" · ")); }
 }
 const openAdd = () => { $("addStatus").textContent = ""; $("addDialog").showModal(); };
@@ -577,9 +790,26 @@ const find = { tab: "results", results: [], top: [], requests: [], country: "us"
 const requestsApi = {
   async list() {
     if (source === desktop) { const r = await fetch("api/requests", { cache: "no-store" }); return r.ok ? r.json() : []; }
+    if (source === drive) {
+      let fromPc = [];
+      try {
+        const d = await api(), f = drive.playerId && await d.child(drive.playerId, "requests_status.json");
+        if (f) fromPc = (await d.json(f.id)).requests || [];
+      } catch (e) { /* not there yet */ }
+      const known = new Set(fromPc.map((r) => r.id));
+      const sent = (await settings.get("driveSent", [])).filter((r) => !known.has(r.id));
+      await settings.set("driveSent", sent);
+      return [...fromPc, ...sent];
+    }
     return settings.get("requests", []);
   },
   async add(song) {
+    if (source === drive) {
+      const r = { id: newId().replace(/-/g, "").slice(0, 16), artist: song.artist, title: song.title, album: song.album || "", again: !!song.again };
+      await drive.drop([r]);
+      await settings.set("driveSent", [...await settings.get("driveSent", []), { ...r, state: "sent", added: new Date().toISOString() }]);
+      return;
+    }
     if (source === desktop) {
       const r = await fetch("api/requests", { method: "POST", headers: { "Content-Type": "application/json" },
                                               body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again }) });
@@ -593,6 +823,12 @@ const requestsApi = {
     }
   },
   async act(id, action) {
+    if (source === drive) {
+      const r = (await requestsApi.list()).find((x) => x.id === id);
+      if (action === "retry" && r) await requestsApi.add({ ...r, again: true });
+      await settings.set("driveSent", (await settings.get("driveSent", [])).filter((x) => x.id !== id));
+      return;
+    }
     if (source === desktop) { await fetch("api/requests/" + encodeURIComponent(id), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) }); return; }
     if (action === "remove") await settings.set("requests", (await settings.get("requests", [])).filter((x) => x.id !== id));
   },
@@ -666,7 +902,8 @@ function renderFind() {
   if (find.tab === "requests") {
     box.replaceChildren(...[...find.requests].reverse().map(requestRow));
     $("fStatus").textContent = find.requests.length
-      ? (find.canCollect ? "" : "These wait on this device. They are sent to your PC once the shared music folder is connected.")
+      ? (find.canCollect ? "" : source === drive ? "Sent to your PC through Google Drive. The PC downloads them while its web player (webserver.py) is running."
+                                                   : "These wait on this device. They are sent to your PC once Google Drive is connected in Settings.")
       : "Nothing requested yet. Tap Get on a song.";
   } else {
     const list = find.tab === "top" ? find.top : find.results;
@@ -688,6 +925,7 @@ async function pollRequests() {
   renderFind();
   clearTimeout(find.timer);
   if (source === desktop && ($("findDialog").open || find.requests.some(isActive))) find.timer = setTimeout(pollRequests, 2000);
+  else if (source === drive && $("findDialog").open && find.requests.some(isActive)) find.timer = setTimeout(pollRequests, 30000);
 }
 async function runFind(kind) {
   find.tab = kind === "top" ? "top" : "results";
@@ -727,11 +965,146 @@ $("langFilter").onchange = () => { state.language = $("langFilter").value; scrol
 // ---------- start ----------
 async function reload() {
   try { state.all = await source.list(); }
-  catch (e) { toast("Could not read the library: " + e.message); return; }
+  catch (e) {
+    if (source === drive) {
+      state.all = []; state.byId = new Map();
+      emptyMessage(!looksLikeClientId(cloud.clientId) || !cloud.folderId ? "Google Drive is not set up yet" : "Signed out of Google Drive",
+                   !looksLikeClientId(cloud.clientId) || !cloud.folderId ? "Finish the steps in Settings to see your music here."
+                     : "Sign in to see the music in your Drive folder" + (cloud.folderName ? " " + cloud.folderName : "") + ". (" + e.message + ")");
+      refresh(); return;
+    }
+    toast("Could not read the library: " + e.message); return;
+  }
   state.byId = new Map(state.all.map((s) => [s.id, s]));
+  if (source === drive && !state.all.length) emptyMessage("No songs in this Drive folder yet",
+    "Songs your PC puts in " + (cloud.folderName || "the music folder") + " appear here once Drive has uploaded them. You can also add songs from this device.");
   refresh();
 }
+function emptyMessage(title, text) { $("emptyTitle").textContent = title; $("emptyText").textContent = text; }
+
+// ---------- settings: where the music is ----------
+function stepDone(id, done) { $(id).querySelector("summary").classList.toggle("done", !!done); }
+async function saveCloud() { await settings.set("cloud", { ...cloud }); }
+function setupLink() {
+  return pageAddress(location) + "#setup=" + encodeSetup({ clientId: cloud.clientId, folderId: cloud.folderId, folderName: cloud.folderName });
+}
+function drawQr(canvas, text) {
+  try {
+    const q = window.makeQR(text), n = q.getModuleCount(), px = Math.max(3, Math.floor(Math.min(260, innerWidth - 120) / n));
+    canvas.width = canvas.height = n * px;
+    const g = canvas.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, canvas.width, canvas.height); g.fillStyle = "#000";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(c * px, r * px, px, px);
+  } catch (e) { canvas.hidden = true; }
+}
+function renderSettings() {
+  const isPc = source === desktop;
+  $("setPc").classList.toggle("hide", !isPc);
+  $("setModes").classList.toggle("hide", isPc);
+  const driveOn = !isPc && cloud.mode === "drive";
+  $("modeBrowser").setAttribute("aria-pressed", String(!isPc && !driveOn)); $("modeDrive").setAttribute("aria-pressed", String(driveOn));
+  $("modeInfo").textContent = isPc ? "" : driveOn
+    ? "Songs stay in your Google Drive folder and play from there on every device you sign in on. Adding songs here uploads them to that folder."
+    : "Songs are copied into this browser on this device only. Choose Google Drive to have the same library everywhere.";
+  $("drivePanel").classList.toggle("hide", !(driveOn || isPc));
+  $("cOrigin").textContent = location.origin; $("cRedirect").textContent = pageAddress(location);
+  if (isPc) { $("cOrigin").textContent = "https://fahadijaz.github.io"; $("cRedirect").textContent = "https://fahadijaz.github.io/pages/music/"; }
+  $("dClient").value = cloud.clientId;
+  const hasId = looksLikeClientId(cloud.clientId), signedIn = tokenValid(driveToken), hasFolder = !!cloud.folderId;
+  stepDone("st2", hasId); stepDone("st3", hasId); stepDone("st4", signedIn); stepDone("st5", hasFolder);
+  for (const id of ["st3", "st4", "st5", "st6"]) $(id).parentElement.classList.toggle("hide", isPc);
+  $("dState").classList.toggle("hide", isPc);
+  $("dOff").classList.toggle("hide", isPc || !hasId);
+  $("dState").textContent = isPc ? "" : !hasId ? "Not set up yet: steps 2 and 3." : !signedIn ? "Signed out. Step 4: sign in."
+    : !hasFolder ? `Signed in${cloud.email ? " as " + cloud.email : ""}. Step 5: choose your music folder.`
+    : `Connected${cloud.email ? " as " + cloud.email : ""} · folder ${cloud.folderName || cloud.folderId} · ${state.all.length} songs`;
+  const open = isPc ? "st1" : !hasId ? "st2" : !signedIn ? "st4" : !hasFolder ? "st5" : "";
+  for (const id of ["st1", "st2", "st3", "st4", "st5", "st6"]) if (id === open) $(id).open = true;
+  if (hasId && hasFolder && !isPc) { $("dLink").textContent = setupLink(); drawQr($("dQr"), setupLink()); }
+  $("st6").querySelector("p").classList.toggle("hide", !(hasId && hasFolder));
+}
+function openSettings() { renderSettings(); if (!$("setDialog").open) $("setDialog").showModal(); }
+$("settings").onclick = openSettings;
+$("emptySettings").onclick = () => { if (source === drive && looksLikeClientId(cloud.clientId) && cloud.folderId && !tokenValid(driveToken)) auth.signIn(); else openSettings(); };
+$("setClose").onclick = () => $("setDialog").close();
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button.copy"); if (!b) return;
+  const text = $(b.dataset.copy).textContent;
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Copied"), () => toast("Select the text and copy it"));
+});
+$("modeBrowser").onclick = async () => {
+  if (cloud.mode === "browser") return;
+  cloud.mode = "browser"; await saveCloud(); location.reload();
+};
+$("modeDrive").onclick = async () => {
+  cloud.mode = "drive"; await saveCloud();
+  if (looksLikeClientId(cloud.clientId) && cloud.folderId && tokenValid(driveToken)) { location.reload(); return; }
+  renderSettings();
+};
+$("dClientSave").onclick = async () => {
+  const v = $("dClient").value.trim();
+  if (!looksLikeClientId(v)) { toast(/GOCSPX/.test(v) ? "That is the client secret. Paste the Client ID instead." : "That does not look like a Client ID (…apps.googleusercontent.com)"); return; }
+  cloud.clientId = v; await saveCloud(); sessionStorage.removeItem("authSilentFailed"); renderSettings(); toast("Saved. Next: sign in.");
+};
+$("dSignIn").onclick = () => { cloud.mode = "drive"; saveCloud().then(() => auth.signIn()); };
+async function chooseFolder(id, name) {
+  try {
+    const m = await (await api()).meta(id);
+    if (m.mimeType !== "application/vnd.google-apps.folder" || m.trashed) { toast("That is not a folder in your Drive"); return; }
+    cloud.folderId = m.id; cloud.folderName = m.name || name || ""; cloud.mode = "drive"; await saveCloud();
+    toast("Music folder: " + cloud.folderName);
+    if (source === drive) { $("setDialog").close(); await reload(); state.lists = await source.loadLists(); refresh(false); } else location.reload();
+  } catch (e) { toast("Could not open that folder: " + e.message); }
+}
+$("dFolderFind").onclick = async () => {
+  const box = $("dFolders"); box.replaceChildren();
+  try {
+    const found = (await (await api()).findFolders($("dFolderQ").value)).slice(0, 30);
+    if (!found.length) { box.textContent = "No folder with that name."; return; }
+    for (const f of found) {
+      const b = document.createElement("button"); b.className = "big"; b.textContent = f.name;
+      b.onclick = () => chooseFolder(f.id, f.name); box.append(b);
+    }
+  } catch (e) { box.textContent = "Could not search: " + e.message; }
+};
+$("dFolderQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("dFolderFind").click(); } });
+$("dFolderUse").onclick = () => { const id = folderIdFrom($("dFolderLink").value); if (id) chooseFolder(id); else toast("Paste the folder's link from Drive"); };
+$("dOff").onclick = async () => {
+  if (!confirm("Disconnect Google Drive on this device? Your songs stay in Drive; this device forgets the sign-in ID and folder.")) return;
+  try { if (tokenValid(driveToken)) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(driveToken.token), { method: "POST" }); } catch (e) { /* offline */ }
+  Object.assign(cloud, { mode: "browser", clientId: "", folderId: "", folderName: "", email: "" }); driveToken = null;
+  await saveCloud(); await settings.set("driveToken", null); location.reload();
+};
+$("pcFolderSet").onclick = async () => {
+  const folder = $("pcFolderIn").value.trim(); if (!folder) return;
+  const r = await fetch("api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ download_folder: folder }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $("pcStatus").textContent = j.error || "Not changed"; return; }
+  location.reload();
+};
+async function showPcSettings() {
+  try {
+    const j = await (await fetch("api/settings", { cache: "no-store" })).json();
+    $("pcFolder").textContent = j.download_folder;
+    $("pcCloud").textContent = { google: "in Google Drive", onedrive: "in OneDrive", dropbox: "in Dropbox" }[j.cloud] || "not in a cloud folder";
+    $("pcCloud").style.color = j.cloud ? "var(--accent)" : "var(--dim)";
+  } catch (e) { /* older desktop app */ }
+  $("pagesLink").href = "https://fahadijaz.github.io/pages/music/";
+}
 async function start() {
+  $("settings").innerHTML = svg("gear");
+  Object.assign(cloud, await settings.get("cloud", {}));
+  driveToken = await settings.get("driveToken", null);
+  const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
+  if (setup) {                                                   // a setup link from another device
+    history.replaceState(null, "", location.pathname + location.search);
+    const got = decodeSetup(setup[1]);
+    if (got) {
+      if (got.clientId !== cloud.clientId) driveToken = null;
+      Object.assign(cloud, got, { mode: "drive" }); await saveCloud(); await settings.set("driveToken", driveToken);
+      toast("Google Drive set up. Sign in to see your music.");
+    } else toast("That setup link is not complete");
+  }
+  await auth.takeAnswer();
   const info = await findDesktop();
   if (info) {
     source = desktop; desktop.folder = info.folder || "";
@@ -744,6 +1117,20 @@ async function start() {
     $("addEmpty").onclick = () => reload();
     KEY.lists = "playlistsPc"; KEY.last = "lastPc";
     find.canCollect = !!info.collect;
+    $("emptySettings").classList.add("hide");
+    showPcSettings();
+  } else if (cloud.mode === "drive") {
+    source = drive; KEY.last = "lastDrive";
+    document.body.classList.add("drive");
+    $("localAdd").querySelector("p").textContent = "Songs are uploaded to your Google Drive music folder. Your PC then adds them to its library.";
+    $("emptySettings").textContent = "Sign in";
+    if (tokenValid(driveToken) && !cloud.email) {
+      try { cloud.email = ((await new Drive(driveToken.token).about()).user || {}).emailAddress || ""; await saveCloud(); } catch (e) { /* not needed */ }
+    }
+    if (!tokenValid(driveToken) && looksLikeClientId(cloud.clientId) && cloud.folderId && navigator.onLine !== false && !sessionStorage.getItem("authSilentFailed")) {
+      await auth.signIn({ silent: true });                     // comes back signed in, usually without a screen
+      return;
+    }
   }
   for (const [k, label] of Object.entries(SEARCH_KINDS)) $("fKind").add(new Option(label, k));
   for (const [k, label] of Object.entries(COUNTRIES)) $("fCountry").add(new Option(label, k));
@@ -752,13 +1139,20 @@ async function start() {
   $("fCountry").value = find.country; $("find").insertAdjacentHTML("afterbegin", svg("find"));
   for (const [key, label] of Object.entries(SORTS)) $("sort").add(new Option(label, key));
   $("prev").innerHTML = svg("prev"); $("next").innerHTML = svg("next"); $("lists").innerHTML = svg("lists");
-  [state.sort, state.shuffle, state.repeat, state.nameOrder, state.lists] = await Promise.all([
-    settings.get("sort", "added"), settings.get("shuffle", false), settings.get("repeat", "off"),
-    settings.get("nameOrder", "title-artist"), settings.get(KEY.lists, [])]);
+  [state.sort, state.shuffle, state.repeat, state.nameOrder] = await Promise.all([
+    settings.get("sort", "added"), settings.get("shuffle", false), settings.get("repeat", "off"), settings.get("nameOrder", "title-artist")]);
   if (!SORTS[state.sort]) state.sort = "added";
   $("sort").value = state.sort; $("nameOrder").value = state.nameOrder;
   setModeIcons(); setPlayIcon();
   await reload();
+  try { state.lists = await source.loadLists(); } catch (e) { state.lists = []; }
+  if (source === drive && tokenValid(driveToken)) {           // requests made before Drive was connected
+    const waiting = (await settings.get("requests", [])).filter((r) => r.state === "waiting");
+    if (waiting.length) {
+      try { for (const r of waiting) await requestsApi.add(r); await settings.set("requests", []); toast(`${waiting.length} request(s) sent to your PC`); }
+      catch (e) { /* next time */ }
+    }
+  }
   const last = await settings.get(KEY.last, null);
   if (last && state.byId.has(last.id)) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }
   pollRequests();

@@ -59,10 +59,10 @@ export function topSongs(payload) {
 /** Label for a request's state. */
 export function stateLabel(r) {
   if (r.state === "downloading") return r.pct === null || r.pct === undefined ? "Downloading…" : `Downloading ${Math.round(r.pct)} %`;
-  return { waiting: "Waiting for your PC", queued: "Waiting", searching: "Searching…", tagging: "Cover and tags…", done: "Added to library",
+  return { sent: "Sent to your PC", waiting: "Waiting for your PC", queued: "Waiting", searching: "Searching…", tagging: "Cover and tags…", done: "Added to library",
            have: "Already in your library", failed: "Failed" + (r.error ? ": " + r.error : "") }[r.state] || r.state;
 }
-export const isActive = (r) => ["waiting", "queued", "searching", "downloading", "tagging"].includes(r.state);
+export const isActive = (r) => ["sent", "waiting", "queued", "searching", "downloading", "tagging"].includes(r.state);
 
 /** GET JSON from another site: a normal request first, then a script tag (JSONP) where the site refuses the first. */
 export async function getJson(url, { jsonp = true, timeout = 12000 } = {}) {
