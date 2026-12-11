@@ -61,6 +61,10 @@ The lines button next to the time shows the song's lyrics from LRCLIB; timed lyr
 
 The page follows these rules: one skip link to the songs, tabs and dialogs work with the keyboard (arrows, Home, End, Esc), scrolling inside a list or dialog does not move the page behind it, buttons are at least 44 px on touch screens, notches and home bars are kept clear, a favourite is shown at once and put back if it could not be saved, and animations stop when the device asks for reduced motion.
 
+## The car (no camera, slow typing)
+
+Save the sign-in ID in `config.json` next to the page once (Settings → Google Drive → step 6 has *Copy* and *Open the file*; a sign-in ID is not a secret). Then any new device only needs the page address: open ⚙ → Google Drive → **Sign in**. The music folder is found by itself (the folder that holds the PC's `_player` folder).
+
 ## Size, memory, popularity
 
 Settings → *Look* has Size (*Auto*, *Compact*, *Large* for car screens) and *Even out loudness*. The page keeps itself up to date with new songs, remembers its view and queue on each device, and can sort by views and upload date online (looked up by the PC).

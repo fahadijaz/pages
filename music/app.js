@@ -2142,6 +2142,10 @@ $("pdKeep").onclick = () => {
   const pl = state.lists.find((p) => p.id === state.menuList); $("plDialog").close(); if (!pl) return;
   kept.keep(pl.ids.map((id) => state.byId.get(id)).filter(Boolean));
 };
+$("dSiteCopy").onclick = async () => {
+  const text = JSON.stringify({ googleClientId: cloud.clientId }, null, 2) + "\n";
+  try { await navigator.clipboard.writeText(text); toast("Copied"); } catch (e) { prompt("Copy this:", text); }
+};
 $("kStop").onclick = () => { kept.stopped = true; };
 $("kFavs").onclick = () => kept.keep(state.all.filter((s) => s.fav));
 $("kClear").onclick = async () => {
@@ -2225,6 +2229,15 @@ function renderSettings() {
   for (const id of ["st1", "st2", "st3", "st4", "st5", "st6"]) if (id === open) $(id).open = true;
   if (hasId && hasFolder && !isPc) { $("dLink").textContent = setupLink(); drawQr($("dQr"), setupLink()); }
   $("dEmailHint").textContent = cloud.email || "the one that owns the music folder";
+  const fromSite = !!site.googleClientId && site.googleClientId.trim() === cloud.clientId;
+  $("dClientSite").classList.toggle("hide", !fromSite);
+  $("dShortAddr").textContent = pageAddress(location).replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const gh = /^([\w-]+)\.github\.io$/.exec(location.hostname), path = location.pathname.split("/").filter(Boolean);
+  $("dSiteBox").classList.toggle("hide", !(hasId && !fromSite && gh && path.length));
+  if (gh && path.length) {
+    $("dSiteJson").textContent = JSON.stringify({ googleClientId: cloud.clientId });
+    $("dSiteEdit").href = `https://github.com/${gh[1]}/${path[0]}/edit/main/${path.slice(1).join("/")}${path.length > 1 ? "/" : ""}config.json`;
+  }
   $("st6").querySelector("p").classList.toggle("hide", !(hasId && hasFolder));
 }
 function openSettings() { renderSettings(); if (!$("setDialog").open) $("setDialog").showModal(); }
@@ -2251,6 +2264,20 @@ $("dClientSave").onclick = async () => {
   cloud.clientId = v; await saveCloud(); sessionStorage.removeItem("authSilentFailed"); renderSettings(); toast("Saved. Next: sign in.");
 };
 $("dSignIn").onclick = () => { cloud.mode = "drive"; saveCloud().then(() => auth.signIn()); };
+let site = {};
+/** After sign-in with no folder chosen: use the folder the PC already keeps its _player folder in. */
+async function findMusicFolder() {
+  try {
+    const libs = await (await api()).findLibraries();
+    if (libs.length === 1) { cloud.folderId = libs[0].id; cloud.folderName = libs[0].name; cloud.mode = "drive"; await saveCloud(); toast("Music folder found: " + libs[0].name); return true; }
+    if (libs.length > 1) {                                   // several: let the person pick, they are listed first
+      const box = $("dFolders"); box.replaceChildren(document.createTextNode("Music folders your PC uses:"));
+      for (const f of libs) { const b = document.createElement("button"); b.className = "menuItem"; b.textContent = f.name; b.onclick = () => chooseFolder(f.id, f.name); box.append(b); }
+      openSettings(); $("st5").open = true;
+    }
+  } catch (e) { /* the folder can still be chosen by hand in step 5 */ }
+  return false;
+}
 async function chooseFolder(id, name) {
   try {
     const m = await (await api()).meta(id);
@@ -2301,6 +2328,9 @@ async function start() {
   $("settings").innerHTML = svg("gear"); $("fGo").insertAdjacentHTML("afterbegin", svg("search")); $("tools").innerHTML = svg("tools"); $("lyricsBtn").innerHTML = svg("lyrics"); $("queueBtn").insertAdjacentHTML("afterbegin", svg("queue"));
   Object.assign(cloud, await settings.get("cloud", {}));
   driveToken = await settings.get("driveToken", null);
+  // The page's own sign-in ID (config.json next to it): new devices, like the car, need not type it.
+  site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
   if (setup) {                                                   // a setup link from another device
     history.replaceState(null, "", location.pathname + location.search);
@@ -2312,6 +2342,7 @@ async function start() {
     } else toast("That setup link is not complete");
   }
   await auth.takeAnswer();
+  if (cloud.clientId && !cloud.folderId && tokenValid(driveToken)) await findMusicFolder();
   const info = await findDesktop();
   if (info) {
     source = desktop; desktop.folder = info.folder || "";

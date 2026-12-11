@@ -149,6 +149,17 @@ export class Drive {
   async about() { return (await this.call(`${API}/about?fields=user(displayName,emailAddress)`)).json(); }
   async meta(id) { return (await this.call(`${API}/files/${encodeURIComponent(id)}?fields=id,name,mimeType,trashed`)).json(); }
 
+  /** Music folders the PC already uses: the folders that hold a _player folder. [{id, name}] */
+  async findLibraries() {
+    const marks = await this.list(`name = ${quote(PLAYER_DIR)} and mimeType = ${quote(FOLDER_TYPE)} and trashed = false`, "id,parents");
+    const parents = [...new Set(marks.flatMap((m) => m.parents || []))];
+    const out = [];
+    for (const id of parents) {
+      try { const m = await this.meta(id); if (!m.trashed) out.push({ id: m.id, name: m.name }); } catch (e) { /* not ours to read */ }
+    }
+    return out;
+  }
+
   /** Folders whose name contains text (newest first), for the folder chooser. */
   findFolders(text) {
     const name = (text || "").trim();

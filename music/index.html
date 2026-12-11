@@ -285,6 +285,7 @@
       <li><details id="st3"><summary>Paste your sign-in ID</summary>
         <label class="line"><input id="dClient" type="text" autocomplete="off" spellcheck="false" placeholder="123456-abc.apps.googleusercontent.com">
           <button id="dClientSave">Save</button></label>
+        <p id="dClientSite" class="dim hide">Filled in by this page for every device (from its <code>config.json</code>), so phones and the car need not type it.</p>
         <p class="dim">Changed your mind about the address of this page? The two addresses in step 2 must match it exactly.</p></details></li>
       <li><details id="st4"><summary>Sign in to Google Drive</summary>
         <div class="choices"><button id="dSignIn" class="primary big">Sign in with Google</button></div>
@@ -303,9 +304,16 @@
         <ol>
           <li>Scan this code with the phone's camera, or copy the link and open it on the phone or in the car.</li>
           <li>Press <b>Sign in</b> there and pick the same Google account as here (<b id="dEmailHint">the one that owns the music folder</b>).</li>
+          <li><b>In the car</b> (no camera, slow typing): once the sign-in ID is saved in the page (below), type only <b id="dShortAddr"></b>, open ⚙, choose <b>Google Drive</b> and press <b>Sign in</b>. The music folder is found by itself.</li>
           <li>Optional: browser menu → <b>Add to home screen</b>, so it opens like an app.</li>
         </ol>
         <p class="dim">The link holds your sign-in ID, folder and account name, not your password. Error 403 access_denied on the other device: see step 4.</p>
+        <div id="dSiteBox" class="hide">
+          <h3>Save the sign-in ID in the page (once, for the car)</h3>
+          <p class="dim">A sign-in ID is not a secret: Google shows it in every sign-in address, and only your test users can sign in with it.
+            Press <b>Copy</b>, then <b>Open the file</b>, replace everything there with what you copied, and press <b>Commit changes</b>. The page picks it up within a few minutes.</p>
+          <div class="copyrow"><code id="dSiteJson"></code><button id="dSiteCopy" class="copy">Copy</button><a id="dSiteEdit" class="btn" target="_blank" rel="noopener">Open the file</a></div>
+        </div>
         <div id="dQrWrap"><canvas id="dQr" width="10" height="10"></canvas></div>
         <div class="copyrow"><code id="dLink"></code> <button class="copy" data-copy="dLink">Copy link</button></div>
       </details></li>
