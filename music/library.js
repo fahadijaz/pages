@@ -89,6 +89,38 @@ export function view(all, o = {}) {
  * @param {{shuffle:boolean, repeat:"off"|"all"|"one", manual:boolean, played:Set<string>, random?:()=>number}} opt
  * @returns {string|null}     Next id, or null to stop.
  */
+// ---------- listening habits (kept on the device): what was finished, what was skipped, for how long ----------
+export const SKIP_BEFORE = 0.3;        // leaving a song before this share of it counts as a skip
+export const MIN_STARTS = 3;           // habits only count after this many starts
+/** Record one listen. kind: "start", "complete" or "skip"; seconds listened are added. Returns the new stats object. */
+export function listenEvent(stats, key, kind, seconds = 0, now = Date.now()) {
+  const s = { starts: 0, completes: 0, skips: 0, seconds: 0, last: 0, ...(stats[key] || {}) };
+  if (kind === "start") { s.starts++; s.last = now; } else if (kind === "complete") s.completes++; else if (kind === "skip") s.skips++;
+  s.seconds = Math.round(s.seconds + Math.max(0, seconds));
+  return { ...stats, [key]: s };
+}
+/** How likely shuffle is to pick a song: often-skipped songs come up less, songs you finish a little more. 0.15 … 1.3 */
+export function shuffleWeight(s) {
+  if (!s || s.starts < MIN_STARTS) return 1;
+  return Math.max(0.15, Math.min(1.3, 1 - 0.85 * (s.skips / s.starts) + 0.3 * (s.completes / s.starts)));
+}
+export function weightedPick(pool, weights, random = Math.random) {
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = random() * total;
+  for (let i = 0; i < pool.length; i++) { r -= weights[i]; if (r < 0) return pool[i]; }
+  return pool[pool.length - 1];
+}
+/** {seconds, songs: [[key, seconds]], artists: [[artist, seconds]], skipped: [[key, skips, starts]]} for a stats object; names via nameOf(key) → {artist, title}. */
+export function listeningSummary(stats, nameOf, top = 5) {
+  const rows = Object.entries(stats || {});
+  const artists = new Map();
+  for (const [k, s] of rows) { const a = (nameOf(k) || {}).artist || "Unknown artist"; artists.set(a, (artists.get(a) || 0) + (s.seconds || 0)); }
+  return { seconds: rows.reduce((n, [, s]) => n + (s.seconds || 0), 0),
+           songs: rows.filter(([, s]) => s.seconds > 0).sort((a, b) => b[1].seconds - a[1].seconds).slice(0, top).map(([k, s]) => [k, s.seconds]),
+           artists: [...artists.entries()].filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, top),
+           skipped: rows.filter(([, s]) => s.starts >= MIN_STARTS && s.skips / s.starts >= 0.5).sort((a, b) => b[1].skips - a[1].skips).slice(0, top).map(([k, s]) => [k, s.skips, s.starts]) };
+}
+
 export function nextId(order, current, opt) {
   if (!order.length) return null;
   if (opt.repeat === "one" && !opt.manual) return current;
@@ -100,6 +132,7 @@ export function nextId(order, current, opt) {
       pool = order.filter((id) => id !== current);
       if (!pool.length) return current;
     }
+    if (opt.weight) return weightedPick(pool, pool.map(opt.weight), opt.random || Math.random);
     return pool[Math.floor((opt.random || Math.random)() * pool.length)];
   }
   const at = order.indexOf(current);

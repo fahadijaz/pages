@@ -5,6 +5,9 @@ import { songs as songStore, covers, audio as audioStore, settings, space, prote
 import { readTags, fromFileName } from "./tags.js";
 import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
+import * as YT from "./youtube.js";
+import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
+import { LANGUAGE_CHARTS } from "./find.js";
 import { REGIONS, placeName, mergeCharts, topPlayed, topPlayedUrl, SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
 import { lrclibUrls, fromLrclib, lyricIndex } from "./lyrics.js";
 import { Drive, PLAYER_DIR, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
@@ -25,6 +28,9 @@ const COVER_CACHE = 400;
 const $ = (id) => document.getElementById(id);
 const player = $("audio");
 const ICON = {
+  back: "M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z", plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
+  check: "M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z", chevron: "M9.3 6.7L8 8l4 4-4 4 1.3 1.3L14.6 12z",
+  look: "M12 3a9 9 0 100 18 9 9 0 000-18zm0 16V5a7 7 0 010 14z",
   play: "M8 5v14l11-7z", pause: "M6 5h4v14H6zm8 0h4v14h-4z", next: "M6 6l8.5 6L6 18zM16 6h2v12h-2z", prev: "M18 6l-8.5 6L18 18zM6 6h2v12H6z",
   shuffle: "M10.6 9.2L5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4l-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2z",
   repeat: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z",
@@ -367,7 +373,7 @@ async function change(song, ch) {
 // ---------- languages ----------
 function assignLanguages() {
   if (source !== desktop) {         // the PC works languages out itself (it also has the CSV's language column)
-    const profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang || (s.indexed && s.langs ? s.langs[0] : "") })));
+    const profile = state.profile = buildProfile(state.all.map((s) => ({ artist: s.artist, title: s.title, given: s.lang || (s.indexed && s.langs ? s.langs[0] : "") })));
     for (const s of state.all) {
       if (source === drive && s.indexed) continue;      // the PC's answer, from its library index
       const r = classify(s.artist, s.title, s.lang, profile); s.langs = r.languages; s.langSource = r.source;
@@ -405,7 +411,8 @@ function refresh(recount = true) {
     $("fhText").textContent = `${hidden} more song${hidden === 1 ? "" : "s"} match “${state.query}” but are hidden by ${why}.`;
   }
   $("langFilter").classList.toggle("active", !!state.language);
-  $("groupBy").value = state.groupBy; $("groupBy").classList.toggle("active", !!state.groupBy);
+  $("groupBy").value = state.groupBy;
+  for (const b of $("groupTabs").children) b.setAttribute("aria-selected", String(b.dataset.by === state.groupBy));
   $("viewBtn").innerHTML = svg(state.layout === "grid" ? "rows" : "grid"); $("viewBtn").setAttribute("aria-pressed", String(state.layout === "grid"));
   $("viewBtn").setAttribute("aria-label", state.layout === "grid" ? "Show as a list" : "Show as tiles");
   renderChips(pl); syncPickers(); syncClears();
@@ -437,6 +444,7 @@ function renderChips(pl) {
   $("chips").replaceChildren(...chips); $("chips").classList.toggle("hide", !chips.length);
   document.body.classList.toggle("filtered", chips.length > 0 || !!state.artist || !!pl || (!!state.groupBy && state.group !== null));
 }
+$("bClose").innerHTML = svg("back"); $("bPlay").innerHTML = svg("play"); $("bShuffle").innerHTML = svg("shuffle"); $("lookBtn").innerHTML = svg("look");
 function showBanner(pl) {
   const folder = !!state.groupBy && state.group !== null && !state.artist && !pl;
   const on = !!(state.artist || pl || folder);
@@ -453,7 +461,7 @@ function showBanner(pl) {
 function showingFolders() { return !!state.groupBy && state.group === null && !state.artist && !state.playlistId; }
 /** How items are laid out: one column of rows, or tiles in as many columns as fit. */
 function grid() {
-  if (state.layout !== "grid" && !showingFolders()) return { cols: 1, w: 0, h: ROW };
+  if (state.layout !== "grid") return { cols: 1, w: 0, h: ROW };
   const W = scroller.clientWidth || 320, cols = Math.max(2, Math.floor(W / TILE)), w = Math.floor(W / cols);
   return { cols, w, h: w + TILE_TEXT };
 }
@@ -479,6 +487,8 @@ function coverInto(cover, song) {
     img.src = url;
   });
 }
+/** Ids of the shown songs inside one folder. */
+const folderIds = (key) => state.shown.filter((s) => fold(groupKey(s, state.groupBy)) === fold(key)).map((s) => s.id);
 function folderTile(g) {
   const el = document.createElement("div"); el.className = "row tile folder"; el.dataset.id = "g:" + g.key; el.dataset.group = g.key;
   el.tabIndex = 0; el.setAttribute("role", "button");
@@ -486,7 +496,15 @@ function folderTile(g) {
   const text = document.createElement("div"); text.className = "text";
   const t = document.createElement("div"); t.className = "title"; t.textContent = g.key;
   const n = document.createElement("div"); n.className = "artist"; n.textContent = `${g.count} song${g.count === 1 ? "" : "s"}`;
-  text.append(t, n); el.append(cover, text);
+  text.append(t, n);
+  if (state.selecting) {
+    const ids = folderIds(g.key), pick = document.createElement("input"); pick.type = "checkbox"; pick.className = "pick"; pick.tabIndex = -1;
+    const have = ids.filter((id) => state.picked.has(id)).length;
+    pick.checked = have > 0 && have === ids.length; pick.indeterminate = have > 0 && have < ids.length; pick.setAttribute("aria-label", "Select all of " + g.key);
+    el.classList.toggle("picked", pick.checked); el.append(pick);
+  }
+  const go = document.createElement("span"); go.className = "go"; go.innerHTML = svg("chevron");
+  el.append(cover, text, go);
   return el;
 }
 function draw(force) {
@@ -552,7 +570,14 @@ window.addEventListener("resize", () => { readRow(); refreshHeights(); });
 function refreshHeights() { setHeight(); draw(true); }
 rowsBox.addEventListener("click", (e) => {
   const row = e.target.closest(".row"); if (!row) return;
-  if (row.dataset.group !== undefined) { state.group = row.dataset.group; scroller.scrollTop = 0; refresh(false); return; }   // open a folder
+  if (row.dataset.group !== undefined) {
+    if (state.selecting) {                                    // while selecting, a folder ticks all its songs
+      const ids = folderIds(row.dataset.group), all = ids.every((id) => state.picked.has(id));
+      for (const id of ids) if (all) state.picked.delete(id); else state.picked.add(id);
+      e.preventDefault(); renderSel(); draw(true); return;
+    }
+    state.group = row.dataset.group; scroller.scrollTop = 0; refresh(false); return;   // open a folder
+  }
   const song = state.byId.get(row.dataset.id); if (!song) return;
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "pick") return;
@@ -564,11 +589,14 @@ rowsBox.addEventListener("click", (e) => {
 });
 async function updateCount() {
   const n = state.all.length, shown = state.shown.length;
-  const part = (showingFolders() ? `${state.groups.length} ${GROUPS[state.groupBy].toLowerCase()} · ` : "") + (n === shown ? `${n} song${n === 1 ? "" : "s"}` : `${shown} of ${n} songs`);
-  if (source === desktop) { $("count").textContent = part + " · on this PC"; return; }
-  if (source === drive) { $("count").textContent = part + " · in Google Drive" + (cloud.folderName ? " (" + cloud.folderName + ")" : ""); return; }
+  const songs = n === shown ? `${n} song${n === 1 ? "" : "s"}` : `${shown} of ${n}`;
+  const part = showingFolders() ? `${state.groups.length} ${GROUPS[state.groupBy].toLowerCase()}` + (n === shown ? "" : ` · ${songs}`) : songs;
+  // short on screen; where the songs are is on the mode chip, and in this tooltip
+  $("count").textContent = part;
+  if (source === desktop) { $("count").title = part + " · on this PC"; return; }
+  if (source === drive) { $("count").title = part + " · in Google Drive" + (cloud.folderName ? " (" + cloud.folderName + ")" : ""); return; }
   const { used, quota } = await space();
-  $("count").textContent = part + (used ? ` · ${size(used)} used` + (quota ? ` of ${size(quota)}` : "") : "");
+  $("count").title = part + (used ? ` · ${size(used)} used` + (quota ? ` of ${size(quota)}` : "") : "");
 }
 
 // ---------- artist and playlist views ----------
@@ -766,11 +794,13 @@ function startFrom(id) {
 }
 async function playSong(id, position = 0, autoplay = true) {
   const song = state.byId.get(id); if (!song) return;
-  const got = await source.audioUrl(song);
+  seekWish = null; seeking = false; loadingSong = id;            // a seek made from here on is meant for this song, even before it has loaded
+  const got = await source.audioUrl(song).finally(() => { if (loadingSong === id) loadingSong = null; });
   if (!got) { toast("This song's file is missing. Add it again."); return; }
   if (state.url) URL.revokeObjectURL(state.url);
   state.url = got.owned ? got.url : null;
   state.current = id; state.played.add(id);
+  closeListen(false);
   player.src = got.url; applyVolume();
   if (position > 0) {
     const jump = () => { player.currentTime = position; };
@@ -781,8 +811,8 @@ async function playSong(id, position = 0, autoplay = true) {
   draw(true);
   settings.set(KEY.last, { id, position });
   if (autoplay) {
-    try { await player.play(); change(song, { played: true }); }
-    catch (e) { toast("Tap play to start"); }
+    try { await player.play(); change(song, { played: true }); openListen(song); }
+    catch (e) { if (e.name === "NotAllowedError") toast("Tap play to start"); }      // only when the browser wants a tap first
   }
 }
 function stop() {
@@ -791,10 +821,112 @@ function stop() {
   $("npTitle").textContent = "Nothing playing"; $("npArtist").textContent = ""; $("npCover").hidden = true;
   setPlayIcon(); draw(true);
 }
+// ---------- listening habits: kept in this browser only ----------
+let habits = {};
+const listen = { key: "", seconds: 0, at: 0 };
+const habitKey = (song) => (song ? fold(song.artist) + "|" + fold(song.title) : "");
+function openListen(song) {
+  listen.key = habitKey(song); listen.seconds = 0; listen.at = player.currentTime || 0;
+  habits = listenEvent(habits, listen.key, "start");
+}
+/** The playing song ends or is left: note how it went. */
+function closeListen(ended) {
+  if (!listen.key) return;
+  const share = player.duration > 0 ? (player.currentTime || 0) / player.duration : 1;
+  habits = listenEvent(habits, listen.key, ended || share > 0.9 ? "complete" : share < SKIP_BEFORE ? "skip" : "time", listen.seconds);
+  listen.key = ""; settings.set("listening", habits);
+}
+function renderHabits() {
+  const names = new Map(state.all.map((s) => [habitKey(s), s]));
+  const sum = listeningSummary(habits, (k) => names.get(k) || { artist: k.split("|")[0], title: k.split("|")[1] });
+  const time = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min` : `${Math.round(sec / 60)} min`);
+  const name = (k) => { const s = names.get(k); return s ? `${s.title} · ${s.artist}` : k.replace("|", " · "); };
+  const block = (title, rows) => {
+    if (!rows.length) return [];
+    const h = document.createElement("h3"); h.textContent = title;
+    const ol = document.createElement("ol"); ol.className = "habitList";
+    for (const [label, value] of rows) { const li = document.createElement("li"), v = document.createElement("span"); v.className = "dim"; v.textContent = value; li.append(label + " ", v); ol.append(li); }
+    return [h, ol];
+  };
+  const lead = document.createElement("p");
+  lead.textContent = sum.seconds ? `Listened here: ${time(sum.seconds)}, ${Object.keys(habits).length} different songs.` : "Nothing noted yet. Play some songs.";
+  $("habits").replaceChildren(lead, ...block("Most played", sum.songs.map(([k, sec]) => [name(k), time(sec)])),
+    ...block("Artists", sum.artists.map(([a, sec]) => [a, time(sec)])),
+    ...block("Often skipped (shuffle plays these less)", sum.skipped.map(([k, n, of]) => [name(k), `skipped ${n} of ${of}`])));
+  $("habitClear").classList.toggle("hide", !Object.keys(habits).length);
+}
+$("habitBox").addEventListener("toggle", renderHabits);
+$("habitClear").onclick = () => { habits = {}; settings.set("listening", habits); renderHabits(); toast("Listening notes forgotten"); };
+
+// ---------- optional: YouTube search with the person's own key; every call is counted ----------
+const yt = {
+  key: "", own: "", log: {},
+  get on() { return !!this.key; },
+  async call(kind, url) {
+    const r = await fetch(url), data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const why = (((data.error || {}).errors || [])[0] || {}).reason || "";
+      throw new Error(why === "quotaExceeded" || why === "dailyLimitExceeded" ? "today's free YouTube allowance is used up; it starts again at midnight Pacific time"
+        : r.status === 400 || r.status === 403 ? "YouTube refused the key: " + ((data.error || {}).message || r.status) : "YouTube answered " + r.status);
+    }
+    this.log = YT.addUsage(this.log, YT.COST[kind]); settings.set("ytUsage", this.log);
+    return data;
+  },
+  async details(items) {
+    const ids = items.filter((x) => !x.playlist).map((x) => x.id);
+    return ids.length ? YT.parseVideos(await this.call("videos", YT.videosUrl(this.key, ids))) : new Map();
+  },
+  async search(q, max) {
+    const items = YT.parseItems(await this.call("search", YT.searchUrl(this.key, q, { max })));
+    return YT.toSongs(items, await this.details(items));
+  },
+  /** The songs of the playlist whose title has every word of the query ("Top 100 Songs Norway"); never a look-alike list. */
+  async chart(query, max) {
+    const lists = YT.parseItems(await this.call("search", YT.searchUrl(this.key, query, { type: "playlist", max: 10 })));
+    const words = fold(query).split(/\s+/), list = lists.find((l) => words.every((w) => fold(l.title).includes(w)));
+    if (!list) return [];
+    const items = YT.parseItems(await this.call("playlistItems", YT.playlistItemsUrl(this.key, list.id, max)));
+    return YT.toSongs(items, await this.details(items));
+  },
+};
+function renderYt() {
+  $("ytOrigin").textContent = location.origin;
+  $("ytKeyOff").classList.toggle("hide", !yt.own);
+  $("ytState").textContent = yt.on ? (yt.own ? "YouTube search is on with your key." : "YouTube search is on with the key of this page.") : "Off. No key saved.";
+  const u = YT.usageSummary(yt.log), box = $("ytUsage");
+  if (!yt.on && !u.days.length) { box.replaceChildren(); return; }
+  const lead = document.createElement("p");
+  lead.textContent = `Today: ${u.today} of ${YT.DAILY_QUOTA} units (about ${u.searchesLeft} searches left) · last 7 days: ${u.week} · last 30 days: ${u.month}`;
+  const meter = document.createElement("progress"); meter.max = YT.DAILY_QUOTA; meter.value = u.today; meter.setAttribute("aria-label", "Share of today's allowance used");
+  const days = document.createElement("div"); days.className = "usageDays";
+  const top = Math.max(1, ...u.days.map((d) => d[1]));
+  for (const [day, units] of [...u.days].reverse()) {
+    const bar = document.createElement("span"); bar.style.height = Math.max(4, Math.round((units / top) * 100)) + "%"; bar.title = `${day}: ${units} units`; days.append(bar);
+  }
+  box.replaceChildren(lead, meter, ...(u.days.length > 1 ? [days] : []));
+}
+function fillFindKinds() {
+  const was = $("fKind").value;
+  $("fKind").replaceChildren();
+  for (const [k, label] of Object.entries(SEARCH_KINDS)) $("fKind").add(new Option(label, k));
+  if (find.canCollect || yt.on) $("fKind").add(new Option("YouTube (any song or video)", "youtube"));
+  if ([...$("fKind").options].some((o) => o.value === was)) $("fKind").value = was;
+  syncPickers();
+}
+function ytChanged() { renderYt(); fillFindKinds(); renderTopSource(); }
+$("ytBox").addEventListener("toggle", renderYt);
+$("ytKeySave").onclick = () => {
+  const key = $("ytKey").value.trim();
+  if (!YT.looksLikeApiKey(key)) { $("ytState").textContent = "That does not look like an API key. It starts with AIza. (Not the sign-in ID, and never the client secret.)"; return; }
+  yt.key = yt.own = key; settings.set("ytKey", key); $("ytKey").value = ""; ytChanged(); toast("YouTube search is on");
+};
+$("ytKeyOff").onclick = () => { yt.own = ""; yt.key = (site && site.youtubeApiKey) || ""; settings.set("ytKey", ""); ytChanged(); };
+
 function goNext(manual) {
   if (!state.current) return;
   let id = state.upNext.shift();
-  if (!id) id = nextId(state.order, state.current, { shuffle: state.shuffle, repeat: state.repeat, manual, played: state.played });
+  if (!id) id = nextId(state.order, state.current, { shuffle: state.shuffle, repeat: state.repeat, manual, played: state.played,
+                                                     weight: (one) => shuffleWeight(habits[habitKey(state.byId.get(one))]) });
   if (id) playSong(id); else { player.pause(); player.currentTime = 0; }
 }
 function goPrevious() {
@@ -849,19 +981,31 @@ let seeking = false, lastSaved = 0;
 player.addEventListener("timeupdate", () => {
   const d = player.duration || 0, t = player.currentTime || 0;
   if (!seeking) $("seek").value = d ? Math.round((t / d) * 1000) : 0;
+  if (listen.key && !player.paused) { const step = t - listen.at; if (step > 0 && step < 2) listen.seconds += step; }
+  listen.at = t;
   $("npTime").textContent = $("npTimeS").textContent = clock(t) + " / " + clock(d);
   if (Date.now() - lastSaved > SAVE_POSITION_MS && state.current) { lastSaved = Date.now(); settings.set(KEY.last, { id: state.current, position: t }); }
 });
 player.addEventListener("play", setPlayIcon);
 player.addEventListener("pause", setPlayIcon);
-player.addEventListener("ended", () => goNext(false));
+player.addEventListener("ended", () => { closeListen(true); goNext(false); });
+window.addEventListener("pagehide", () => closeListen(false));
 player.addEventListener("error", () => {
   if (!state.current || !player.getAttribute("src")) return;
   if (source === drive && !tokenValid(driveToken)) { auth.token(); return; }          // signed out meanwhile: sign in again, then continue
   toast("This song cannot be played here"); goNext(false);
 });
+// A seek made before the song's length is known (right after it starts) waits here and is applied as soon as it can be.
+let seekWish = null, loadingSong = null;
+function applySeek() {
+  if (seekWish === null || loadingSong || !(player.duration > 0) || !isFinite(player.duration)) return;
+  const to = seekWish * player.duration; seekWish = null; seeking = false;
+  player.currentTime = to;
+}
 $("seek").addEventListener("input", () => { seeking = true; });
-$("seek").addEventListener("change", () => { if (player.duration) player.currentTime = ($("seek").value / 1000) * player.duration; seeking = false; });
+$("seek").addEventListener("change", () => { seekWish = $("seek").value / 1000; applySeek(); });
+player.addEventListener("loadedmetadata", applySeek);
+player.addEventListener("durationchange", applySeek);
 $("play").onclick = togglePlay;
 $("next").onclick = () => goNext(true);
 $("prev").onclick = goPrevious;
@@ -997,7 +1141,7 @@ window.addEventListener("drop", (e) => {
 // On the PC the requests go to the desktop app, which downloads them at once. Elsewhere they wait on this device.
 const find = { tab: "results", results: [], top: [], requests: [], country: "us", timer: 0, preview: new Audio(), previewing: "", canCollect: false,
                links: [], picked: new Set(), csv: null,
-               limit: 0, topLimit: 50, topSource: "apple", sort: "relevance", recent: [], countryUse: {} };
+               limit: 0, topLimit: 50, topSource: "apple", topLang: "", topNote: "", sort: "relevance", recent: [], countryUse: {} };
 const FIND_PAGE = { catalogue: 40, youtube: 25, top: 50 };            // results per page; "Show more" adds this many
 const FIND_MAX = { catalogue: 200, youtube: 50, top: 200 };            // the most each service gives
 const FIND_SORTS = { relevance: "Best match", title: "Title", artist: "Artist", newest: "Newest", longest: "Longest", shortest: "Shortest", views: "Most viewed" };
@@ -1052,6 +1196,9 @@ const requestsApi = {
   },
 };
 async function catalogue(kind) {
+  if (kind !== "top" && $("fKind").value === "youtube" && !find.canCollect) return yt.search($("fQuery").value, find.limit);
+  if (kind === "top" && find.topLang && LANGUAGE_CHARTS[find.topLang]) return languageChart(find.topLang);
+  find.topNote = "";
   if (kind !== "top" && $("fKind").value === "youtube") {
     const r = await fetch("api/youtube?n=" + find.limit + "&q=" + encodeURIComponent($("fQuery").value), { cache: "no-store" }), data = await r.json();
     if (!r.ok) throw new Error(data.error || "no answer");
@@ -1073,8 +1220,27 @@ async function catalogue(kind) {
   }
   return catalogueSongs(await getJson(catalogueUrl($("fQuery").value, $("fKind").value, country, find.limit)));
 }
+/** Top songs in one language. YouTube has such lists; Apple has none, so its country charts are narrowed to the language. */
+async function languageChart(lang) {
+  const spec = LANGUAGE_CHARTS[lang];
+  find.topNote = "";
+  if (find.topSource === "youtube") {
+    if (source !== desktop) return yt.chart(`Top ${spec.yt} Songs`, find.topLimit);
+    const r = await fetch("api/top?source=youtube&lang=1&limit=" + find.topLimit + "&name=" + encodeURIComponent(spec.yt), { cache: "no-store" }), data = await r.json();
+    if (!r.ok) throw new Error(data.error || "no answer");
+    return data;
+  }
+  const merged = mergeCharts(await Promise.all(spec.countries.map((c) => chartOf(c).catch(() => []))));
+  const inLang = merged.filter((s) => classify(s.artist, s.title, "", state.profile || null).languages.includes(lang));
+  const places = spec.countries.map(placeName).join(", ");
+  if (inLang.length >= LANGUAGE_CHART_MIN) { find.topNote = ` Apple Music has no charts by language: these are the ${lang} songs in the charts of ${places}.`; return inLang.slice(0, find.topLimit); }
+  find.topNote = ` Apple Music has no charts by language: this is the chart of ${places}, where ${lang} is common.` + (find.canCollect || yt.on ? " YouTube has real language charts." : "");
+  return merged.slice(0, find.topLimit);
+}
+const LANGUAGE_CHART_MIN = 10;          // fewer recognised songs than this: show the whole merged chart instead
 /** Top songs of one country, from the chosen source. */
 async function chartOf(country, name) {
+  if (source !== desktop && find.topSource === "youtube") return yt.chart(`Top 100 Songs ${name || placeName(country)}`, find.topLimit);
   if (source === desktop) {
     const r = await fetch("api/top?country=" + country + "&limit=" + find.topLimit +
                           (find.topSource === "youtube" ? "&source=youtube&name=" + encodeURIComponent(name || placeName(country)) : ""), { cache: "no-store" });
@@ -1268,7 +1434,7 @@ async function runFind(kind, { more = false } = {}) {
   try {
     const songs = await catalogue(kind);
     if (kind === "top") { find.top = songs; find.topTried = find.country; } else find.results = songs;
-    $("fStatus").textContent = songs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"}.` + (songs.some((x) => x.preview) ? " ▶ plays a 30-second sample." : "") : "Nothing found.";
+    $("fStatus").textContent = songs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"}.` + (songs.some((x) => x.preview) ? " ▶ plays a 30-second sample." : "") + (kind === "top" ? find.topNote || "" : "") : "Nothing found.";
   } catch (e) {
     $("fStatus").textContent = kind === "top" && source !== desktop ? "Top songs could not be loaded here. They work in the PC version."
                                                                     : "Could not reach the music catalogue (" + e.message + ").";
@@ -1308,6 +1474,13 @@ function sortedFind(list) {
                shortest: (a, b) => (a.duration || 1e9) - (b.duration || 1e9), views: (a, b) => (b.views || 0) - (a.views || 0) }[find.sort];
   return by ? [...list].sort(by) : list;
 }
+$("fTopLang").add(new Option("By country", ""));
+for (const lang of Object.keys(LANGUAGE_CHARTS)) $("fTopLang").add(new Option(lang, lang));
+function setTopLang(lang) {
+  find.topLang = LANGUAGE_CHARTS[lang] ? lang : ""; $("fTopLang").value = find.topLang; settings.set("topLang", find.topLang);
+  document.body.classList.toggle("topLang", !!find.topLang); syncPickers();
+}
+$("fTopLang").onchange = () => { setTopLang($("fTopLang").value); find.top = []; find.tab = "top"; runFind("top"); };
 for (const [k, label] of Object.entries(FIND_SORTS)) $("fSort").add(new Option(label, k));
 $("fSort").onchange = () => { find.sort = $("fSort").value; settings.set("findSort", find.sort); renderFind(); };
 // countries: the ones you use most as buttons, the rest in the list
@@ -1317,7 +1490,7 @@ function useCountry(code) {
   renderCountryChips();
 }
 function renderTopSource() {
-  const opts = [["apple", "Apple Music"], ...(find.canCollect ? [["youtube", "YouTube"]] : [])];
+  const opts = [["apple", "Apple Music"], ...(find.canCollect || yt.on ? [["youtube", "YouTube"]] : [])];
   if (!opts.some(([k]) => k === find.topSource)) find.topSource = "apple";
   $("fTopSource").replaceChildren(...opts.map(([k, label]) => {
     const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", String(find.topSource === k));
@@ -1330,7 +1503,7 @@ function setTopSource(k) {
 }
 /** A country was picked: show its chart, or redo the search in it. Always loads by itself. */
 function countryChanged() {
-  find.top = [];
+  find.top = []; setTopLang("");
   if (find.tab === "results" && $("fQuery").value.trim() && $("fKind").value !== "youtube") runFind("search");
   else { find.tab = "top"; runFind("top"); }
 }
@@ -1466,6 +1639,12 @@ $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchT
 $("viewBtn").onclick = () => { state.layout = state.layout === "grid" ? "list" : "grid"; scroller.scrollTop = 0; refresh(false); };
 $("groupBy").add(new Option("All songs", ""));
 for (const [k, label] of Object.entries(GROUPS)) $("groupBy").add(new Option(label, k));
+$("groupBy").hidden = true;
+$("groupTabs").replaceChildren(...[["", "Songs"], ...Object.entries(GROUPS)].map(([k, label]) => {
+  const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.by = k; b.textContent = label;
+  b.onclick = () => { $("groupBy").value = k; $("groupBy").dispatchEvent(new Event("change")); };
+  return b;
+}));
 $("groupBy").onchange = () => { state.groupBy = $("groupBy").value; state.group = null; state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false); };
 $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(false); };
 $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
@@ -1503,7 +1682,7 @@ function openPicker(sel, title) {
   $("pickDialog").showModal();
   (box.querySelector('[aria-pressed="true"]') || box.querySelector("button"))?.focus();
 }
-for (const [id, title] of [["groupBy", "Show as"], ["langFilter", "Language"], ["sort", "Sort by"], ["fKind", "Search in"], ["fCountry", "Country or region"],
+for (const [id, title] of [["fTopLang", "Top songs in"], ["langFilter", "Language"], ["sort", "Sort by"], ["fKind", "Search in"], ["fCountry", "Country or region"],
                            ["fSort", "Sort the results"], ["fLinkKind", "Save as"]]) enhanceSelect(id, title);
 
 // ---------- every search box: a clear button that shows whenever there is text ----------
@@ -1521,7 +1700,7 @@ function syncClears() { for (const f of clears) f(); }
 // ---------- the big player: half the screen on the left or right (car, tablet, computer), the whole screen on a phone ----------
 const panel = { open: false, side: "left", wish: null };       // wish: "1" open, "0" closed, null = decide by the device
 try { panel.side = localStorage.getItem("npSide") === "right" ? "right" : "left"; panel.wish = localStorage.getItem("npOpen"); } catch (e) { /* defaults */ }
-const narrow = () => matchMedia("(max-width: 700px)").matches;
+const narrow = () => matchMedia("(max-width: 900px)").matches;
 const carLike = () => document.documentElement.dataset.size === "large" || matchMedia("(pointer: coarse) and (min-width: 1000px)").matches;
 function setPanel(open, side, remember = true) {
   if (side) panel.side = side;
@@ -1546,7 +1725,8 @@ $("npSwap").onclick = () => setPanel(true, panel.side === "left" ? "right" : "le
 // Touch events, not pointer events: the browser cancels pointers when it thinks a pinch began, but keeps sending touches.
 let swipe = null;
 document.addEventListener("touchstart", (e) => {
-  swipe = { n: e.touches.length, x: [...e.touches].map((t) => t.clientX), y: e.touches[0].clientY, onPlayer: !!e.target.closest?.("#player"), done: false };
+  swipe = { n: e.touches.length, x: [...e.touches].map((t) => t.clientX), y: e.touches[0].clientY, onPlayer: !!e.target.closest?.("#player"), done: false,
+            atListTop: !!e.target.closest?.("#scroller, #banner") && scroller.scrollTop <= 0 && !$("banner").classList.contains("hide") };
 }, { passive: true });
 document.addEventListener("touchmove", (e) => {
   if (!swipe || swipe.done || e.touches.length !== swipe.n) return;
@@ -1555,9 +1735,26 @@ document.addEventListener("touchmove", (e) => {
     if (d.every((v) => v > SWIPE_PX) || d.every((v) => v < -SWIPE_PX)) { swipe.done = true; setPanel(true, d[0] > 0 ? "right" : "left"); toast("Player on the " + panel.side); }
   } else if (swipe.n === 1 && swipe.onPlayer && panel.open && narrow() && !e.target.closest?.("input") && e.touches[0].clientY - swipe.y > SWIPE_PX * 1.5) {
     swipe.done = true; setPanel(false);
+  } else if (swipe.n === 1 && swipe.atListTop && !state.selecting && e.touches[0].clientY - swipe.y > SWIPE_PX * 1.5 && Math.abs(e.touches[0].clientX - swipe.x[0]) < SWIPE_PX) {
+    swipe.done = true; $("bClose").click();                    // pulled down at the top of an open folder, artist or playlist: back
   }
 }, { passive: true });
 const SWIPE_PX = 70;
+
+// ---------- look: colours, size and player side in two taps ----------
+function syncLook() {
+  const now = { theme: savedTheme(), size: (() => { try { return localStorage.getItem("size") || "auto"; } catch (e) { return "auto"; } })(),
+                side: panel.open ? panel.side : panel.wish === "0" ? "off" : panel.side };
+  for (const box of $("lookDialog").querySelectorAll("[data-look]")) for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.v === now[box.dataset.look]));
+}
+$("lookBtn").onclick = () => { syncLook(); $("lookDialog").showModal(); };
+$("lookDialog").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-look] button"); if (!b) return;
+  const what = b.parentElement.dataset.look, v = b.dataset.v;
+  if (what === "side") setPanel(v !== "off", v === "off" ? null : v);
+  else { try { localStorage.setItem(what, v); } catch (err) { /* this visit only */ } (what === "theme" ? applyTheme : applySize)(v); }
+  syncLook();
+});
 
 /** Show an error in a box, with a link to the page that fixes it when there is one. */
 function showError(box, what, e) {
@@ -1692,7 +1889,7 @@ $("quClear").onclick = () => { state.upNext = []; updateQueueBadge(); };
 // ---------- select several songs ----------
 function setSelecting(on) {
   state.selecting = on; if (!on) state.picked.clear();
-  $("selectBtn").setAttribute("aria-pressed", String(on)); $("selectBtn").textContent = on ? "Selecting" : "Select";
+  $("selectBtn").setAttribute("aria-pressed", String(on));
   $("selBar").classList.toggle("hide", !on); $("selKeep").classList.toggle("hide", source !== drive);
   renderSel(); draw(true);
 }
@@ -1705,15 +1902,22 @@ function renderSel() {
   const n = state.picked.size;
   $("selN").textContent = `${n} selected`;
   for (const id of ["selNext", "selQueue", "selList", "selKeep"]) $(id).disabled = !n;
+  clearTimeout(selIdle);                                        // nothing ticked for a while: selecting is over
+  if (state.selecting && !n) selIdle = setTimeout(() => setSelecting(false), SELECT_IDLE_MS);
 }
+const SELECT_IDLE_MS = 20000;
+let selIdle = 0;
+/** Selecting has done its job: leave it, then do the action. */
+function selDo(action) { const ids = pickedIds(); setSelecting(false); action(ids); }
 const pickedIds = () => state.shown.map((s) => s.id).filter((id) => state.picked.has(id));
 $("selectBtn").onclick = () => setSelecting(!state.selecting);
 $("selAll").onclick = () => { for (const s of state.shown) state.picked.add(s.id); renderSel(); draw(true); };
 $("selNone").onclick = () => { state.picked.clear(); renderSel(); draw(true); };
-$("selNext").onclick = () => addToQueue(pickedIds(), true);
-$("selQueue").onclick = () => addToQueue(pickedIds(), false);
-$("selList").onclick = () => openAddTo(pickedIds());
-$("selKeep").onclick = () => kept.keep(pickedIds().map((id) => state.byId.get(id)).filter(Boolean));
+$("selNext").onclick = () => selDo((ids) => addToQueue(ids, true));
+$("selQueue").onclick = () => selDo((ids) => addToQueue(ids, false));
+$("selList").onclick = () => selDo((ids) => openAddTo(ids));
+$("selKeep").onclick = () => selDo((ids) => kept.keep(ids.map((id) => state.byId.get(id)).filter(Boolean)));
+$("selectBtn").innerHTML = svg("check");
 $("selDone").onclick = () => setSelecting(false);
 
 // ---------- artist sheet: their songs here, and more by them ----------
@@ -2428,6 +2632,7 @@ function drawQr(canvas, text) {
 }
 function renderSettings() {
   const isPc = source === desktop;
+  renderYt(); renderHabits();
   renderKept();
   $("setPc").classList.toggle("hide", !isPc);
   $("setModes").classList.toggle("hide", isPc);
@@ -2553,6 +2758,8 @@ async function start() {
   driveToken = await settings.get("driveToken", null);
   // The page's own sign-in ID (config.json next to it): new devices, like the car, need not type it.
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
+  habits = await settings.get("listening", {});
   if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
   if (setup) {                                                   // a setup link from another device
@@ -2573,7 +2780,7 @@ async function start() {
   if (info) {
     source = desktop; desktop.folder = info.folder || "";
     document.body.classList.add("desktop");
-    $("add").textContent = "Library"; $("addEmpty").textContent = "Look for new songs";
+    $("addWords").textContent = "Library"; $("add").classList.add("noPlus"); $("add").setAttribute("aria-label", "Library"); $("addEmpty").textContent = "Look for new songs";
     $("deskInfo").classList.remove("hide"); $("localAdd").classList.add("hide"); $("deskFolder").textContent = desktop.folder;
     $("empty").querySelector("p").textContent = info.folderExists === false
       ? "The music folder set in the desktop app does not exist yet: " + desktop.folder
@@ -2601,8 +2808,7 @@ async function start() {
       return;
     }
   }
-  for (const [k, label] of Object.entries(SEARCH_KINDS)) $("fKind").add(new Option(label, k));
-  if (find.canCollect) $("fKind").add(new Option("YouTube (any song or video)", "youtube"));
+  fillFindKinds();
   const regions = document.createElement("optgroup"); regions.label = "Regions (several countries' charts as one)";
   for (const [k, r] of Object.entries(REGIONS)) regions.append(new Option(`${r.icon} ${r.name}`, k));
   const lands = document.createElement("optgroup"); lands.label = "Countries";
@@ -2614,6 +2820,7 @@ async function start() {
   find.countryUse = await settings.get("countryUse", {});
   find.sort = await settings.get("findSort", "relevance");
   find.topSource = await settings.get("topSource", "apple");
+  setTopLang(await settings.get("topLang", ""));
   $("fCountry").value = find.country; renderCountryChips(); $("find").insertAdjacentHTML("afterbegin", svg("find"));
   for (const [key, label] of Object.entries(SORTS)) $("sort").add(new Option(label, key));
   $("prev").innerHTML = svg("prev"); $("next").innerHTML = svg("next"); $("lists").innerHTML = svg("lists");

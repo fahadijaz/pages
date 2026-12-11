@@ -451,3 +451,68 @@ body.np #toast { bottom: 24px; }
   body.np .bar.sub { flex-wrap: wrap; } body.np #count { flex: 1 1 100%; }
 }
 @media (max-width: 600px) { .bar.sub { flex-wrap: wrap; } #count { flex: 1 1 100%; } .filters { max-width: 100%; overflow-x: auto; scrollbar-width: none; } button.pick { flex: none; } }
+
+/* ------------------------------------------- compact header, tabs, folders as rows, look */
+:root { --seek-pad: 8px; }
+@media (pointer: coarse) { :root { --seek-pad: 14px; } }
+/* the seek bar owns a band above and below it, so a thumb aimed at it never lands on the song row over it */
+#seek { height: calc(22px + 2 * var(--seek-pad)); padding: var(--seek-pad) 0; box-sizing: border-box; touch-action: none; }
+body.np #seek { height: calc(30px + 2 * var(--seek-pad)); }
+
+.gtabs { display: flex; gap: 4px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; }
+.gtabs::-webkit-scrollbar { display: none; }
+.gtabs button { flex: none; min-height: var(--ctl-s); padding: 0 14px; border-radius: 999px; background: transparent; border-color: transparent; font-size: var(--fs-s); color: var(--dim); }
+.gtabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+select[hidden] { display: none; }
+
+#add .plus { font-weight: 700; } #add.noPlus .plus { display: none; }
+@media (max-width: 900px) { #add:not(.noPlus) { padding: 0; width: var(--ctl); min-width: var(--ctl); justify-content: center; } #add:not(.noPlus) .words { display: none; } }
+body.np #add:not(.noPlus) { padding: 0; width: var(--ctl); min-width: var(--ctl); justify-content: center; } body.np #add:not(.noPlus) .words { display: none; }
+#selectBtn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+#count { flex: 0 1 auto; } .bar.sub .filters { margin-left: auto; }
+@media (max-width: 600px) { .bar.sub { flex-wrap: nowrap; } #count { flex: 0 1 auto; } }
+body.np .bar.sub { flex-wrap: nowrap; } body.np #count { flex: 0 1 auto; }
+.bar.sub .filters { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+
+/* an open folder, artist or playlist: one row, a big back button first */
+.banner { flex-wrap: nowrap; padding: 4px; gap: 6px; }
+.banner .bText { flex: 1 1 0; }
+.banner .back { flex: none; width: var(--ctl); min-width: var(--ctl); min-height: var(--ctl); padding: 0; border-radius: 50%; background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+  display: inline-flex; align-items: center; justify-content: center; }
+.banner .back svg { width: var(--icon); height: var(--icon); fill: currentColor; }
+.banner .icon { flex: none; }
+
+/* folders in the list layout */
+.row.folder { cursor: pointer; }
+.row.folder .go { margin-left: auto; display: inline-flex; color: var(--dim); } .row.folder .go svg { width: var(--icon); height: var(--icon); fill: currentColor; }
+.row.folder:not(.tile) .cover { box-shadow: 3px -3px 0 -1px var(--raise), 3px -3px 0 0 var(--line); }
+.row.tile.folder .go { display: none; }
+.row.folder .pick { order: -1; pointer-events: none; }
+
+/* the big player: five even columns, nothing wraps */
+body.np .controls { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; gap: 6px; }
+body.np .volume { grid-column: 1 / -1; width: 100%; }
+@media (max-width: 900px) {                       /* phones and small tablets: the big player is the whole screen */
+  body.np-left, body.np-right { padding: 0; }
+  body.np footer { width: 100vw; left: 0; right: 0; border: 0; }
+  body.np #npSwap { visibility: hidden; }
+  body.np #npCover { width: min(100%, 42vh); }
+}
+
+/* look, usage, listening */
+#lookDialog h3 { margin: 12px 0 6px; } #lookDialog .chips button { min-height: var(--ctl); padding: 0 16px; font-size: var(--fs); }
+.usage progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.usageDays { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin-top: 8px; } .usageDays span { flex: 1; max-width: 14px; background: var(--accent); border-radius: 2px 2px 0 0; }
+.habitList { margin: 4px 0 8px; padding-left: 22px; } .habitList li { margin: 2px 0; }
+label.line { display: flex; gap: 6px; align-items: center; } label.line input { flex: 1; min-width: 0; }
+body.topLang #fCountryChips, body.topLang #fCountryPick { opacity: .45; }
+#selBar #selDone { flex: none; }
+/* a phone: the row under the tabs holds icons, the count and one chooser; sorting is an icon */
+@media (max-width: 600px) {
+  #count { flex: none; order: 9; margin-left: auto; }
+  .bar.sub .filters { margin-left: 0; flex: 1 1 0; overflow: visible; }
+  .bar.sub .filters button.pick { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; justify-content: flex-start; }
+  #sortPick { flex: none !important; font-size: 0; width: var(--ctl-s); min-width: var(--ctl-s); padding: 0; justify-content: center; }
+  #sortPick::before { content: "⇅"; font-size: 18px; } #sortPick svg { display: none; }
+}
+#count, body.np #count { flex: none; max-width: 45%; }

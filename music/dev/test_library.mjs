@@ -1,6 +1,6 @@
 // Run: node music/dev/test_library.mjs
 import assert from "node:assert/strict";
-import { groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
+import { listenEvent, shuffleWeight, weightedPick, listeningSummary, groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
 
 const S = (id, title, artist, extra = {}) => ({ id, title, artist, album: "", added: 0, plays: 0, fav: false, ...extra });
 const all = [S("1", "Blå Øyne", "Åse", { added: 3 }), S("2", "Firestone", "Kygo", { added: 5, fav: true, plays: 4 }), S("3", "Alone", "Alan Walker", { added: 1, plays: 9 })];
@@ -83,5 +83,17 @@ assert.deepEqual(listsFromFiles("x", songsA), []);
   assert.deepEqual(groupsOf(lib, "year").map((g) => g.key), ["Unknown year", "2024", "2020"]);
   assert.equal(groupKey(lib[1], "language"), "Unknown");
   assert.deepEqual(view(lib, { group: { by: "album", key: "One" } }).map((s) => s.id), ["c", "a"]);
+}
+{
+  let st = {};
+  for (let i = 0; i < 4; i++) st = listenEvent(st, "a|x", "start", 0, 1000 + i);
+  st = listenEvent(st, "a|x", "skip", 5); st = listenEvent(st, "a|x", "skip", 5); st = listenEvent(st, "a|x", "skip", 2); st = listenEvent(st, "a|x", "complete", 200);
+  for (let i = 0; i < 3; i++) { st = listenEvent(st, "b|y", "start"); st = listenEvent(st, "b|y", "complete", 180); }
+  assert.deepEqual(st["a|x"], { starts: 4, completes: 1, skips: 3, seconds: 212, last: 1003 });
+  assert.ok(shuffleWeight(st["a|x"]) < 0.5 && shuffleWeight(st["b|y"]) === 1.3 && shuffleWeight(undefined) === 1 && shuffleWeight({ starts: 1, skips: 1 }) === 1);
+  assert.equal(weightedPick(["p", "q"], [0, 1], () => 0.5), "q"); assert.equal(weightedPick(["p", "q"], [1, 1], () => 0.1), "p");
+  const sum = listeningSummary(st, (k) => ({ artist: k.split("|")[0], title: k.split("|")[1] }));
+  assert.equal(sum.seconds, 752); assert.deepEqual(sum.songs[0], ["b|y", 540]); assert.deepEqual(sum.artists, [["b", 540], ["a", 212]]); assert.deepEqual(sum.skipped, [["a|x", 3, 4]]);
+  assert.equal(nextId(["1", "2", "3"], "1", { shuffle: true, repeat: "off", played: new Set(), weight: (id) => (id === "3" ? 1 : 0), random: () => 0.2 }), "3");
 }
 console.log("library: all checks passed");

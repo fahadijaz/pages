@@ -15,6 +15,15 @@ export const REGIONS = {
   "r:europe": { name: "Europe", icon: "🇪🇺", countries: ["gb", "de", "fr", "es", "it", "nl", "se", "pl"] },
   "r:latin": { name: "Latin America", icon: "💃", countries: ["mx", "br", "ar", "co", "cl"] },
 };
+/** Top songs by language. Apple has no charts by language, so its answer is the charts of the countries where the language is
+ *  most used, narrowed to songs that look like that language; YouTube has real "Top <language> Songs" lists (query = `yt`). */
+export const LANGUAGE_CHARTS = {
+  Punjabi: { yt: "Punjabi", countries: ["in", "pk", "ca"] }, "Hindi/Urdu": { yt: "Hindi", countries: ["in", "pk"] }, English: { yt: "English", countries: ["us", "gb"] },
+  Norwegian: { yt: "Norwegian", countries: ["no"] }, Swedish: { yt: "Swedish", countries: ["se"] }, Spanish: { yt: "Spanish", countries: ["es", "mx", "ar"] },
+  Arabic: { yt: "Arabic", countries: ["ae", "sa", "eg"] }, Turkish: { yt: "Turkish", countries: ["tr"] }, French: { yt: "French", countries: ["fr"] },
+  German: { yt: "German", countries: ["de"] }, Korean: { yt: "Korean", countries: ["kr"] }, Japanese: { yt: "Japanese", countries: ["jp"] },
+  Chinese: { yt: "Chinese", countries: ["tw", "hk"] },
+};
 /** Name of a country or region code. */
 const MORE_COUNTRIES = { bd: "Bangladesh", lk: "Sri Lanka", np: "Nepal", fi: "Finland", ma: "Morocco", lb: "Lebanon", pl: "Poland", ar: "Argentina",
                          co: "Colombia", cl: "Chile", za: "South Africa" };

@@ -26,25 +26,27 @@
     <button id="settings" class="icon hide" aria-label="Settings" title="Settings"></button>
     <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
     <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
-    <button id="add" class="primary">Add songs</button>
+    <button id="add" class="primary" aria-label="Add songs"><span class="plus" aria-hidden="true">＋</span><span class="words" id="addWords">Add songs</span></button>
   </div>
+  <div id="groupTabs" class="gtabs" role="tablist" aria-label="Show the library as"></div>
   <div class="bar sub">
     <span id="count">Loading…</span>
-    <button id="selectBtn" class="link" aria-pressed="false">Select</button>
+    <button id="selectBtn" class="icon" aria-pressed="false" aria-label="Select several songs" title="Select several"></button>
     <span class="filters">
       <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
       <select id="groupBy" aria-label="Show as"></select>
       <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
+      <button id="lookBtn" class="icon" aria-label="Colours, size and player side" title="Colours, size and player side"></button>
     </span>
   </div>
   <div id="chips" class="fchips hide" role="group" aria-label="Filters in use"></div>
   <div id="banner" class="bar banner hide">
+    <button id="bClose" class="back" aria-label="Back to all songs" title="Back (or pull the list down)"></button>
     <div class="bText"><b id="bTitle"></b> <span id="bInfo" class="dim"></span></div>
-    <button id="bPlay">Play</button>
-    <button id="bShuffle">Shuffle</button>
-    <button id="bMore" class="hide">⋯</button>
-    <button id="bClose" class="icon" aria-label="Back to all songs" title="Back to all songs">✕</button>
+    <button id="bPlay" class="icon" aria-label="Play these" title="Play these"></button>
+    <button id="bShuffle" class="icon" aria-label="Shuffle these" title="Shuffle these"></button>
+    <button id="bMore" class="icon hide" aria-label="More for this playlist">⋯</button>
   </div>
 </header>
 
@@ -70,11 +72,11 @@
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
+  <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
   <b id="selN"></b>
   <button id="selAll">All</button><button id="selNone">None</button>
   <button id="selNext">Play next</button><button id="selQueue">Add to queue</button><button id="selList">Add to playlist</button>
   <button id="selKeep" class="hide">Keep on this device</button>
-  <button id="selDone" class="primary">Done</button>
 </div>
 
 <footer id="player" class="idle">
@@ -140,6 +142,14 @@
   <div class="bar wrap"><a id="inOpen" class="btn" target="_blank" rel="noopener">Open in a new tab</a><button id="inCopy">Copy link</button>
     <button id="inYt">Search on YouTube</button></div>
   <div class="actions"><button id="inClose">Close</button></div>
+</dialog>
+
+<dialog id="lookDialog">
+  <h2>Look</h2>
+  <h3>Colours</h3><div class="chips" data-look="theme"><button data-v="auto">Auto</button><button data-v="dark">Night</button><button data-v="light">Day</button></div>
+  <h3>Size</h3><div class="chips" data-look="size"><button data-v="auto">Auto</button><button data-v="compact">Compact</button><button data-v="large">Large (car)</button></div>
+  <h3>Big player</h3><div class="chips" data-look="side"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Bottom bar</button></div>
+  <p class="dim">Auto picks by the device: compact with a mouse, touch-sized on phones, car-sized on big touch screens; night or day as the device says.</p>
 </dialog>
 
 <dialog id="pickDialog">
@@ -341,6 +351,27 @@
     </div>
     <div class="actions"><button id="dOff" class="danger">Disconnect Google Drive on this device</button></div>
   </div>
+  <details class="desk" id="ytBox">
+    <summary>YouTube search on this device <span class="dim">(optional, needs your own free key)</span></summary>
+    <p class="dim">Lets the phone, car or any browser search YouTube and its charts directly. It is separate from everything else: without a key nothing changes.
+      Google allows 10,000 units a day for free; one search uses 101, so about 99 searches a day. Every call is counted below.</p>
+    <ol>
+      <li>In <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud → YouTube Data API v3</a> press <b>Enable</b> (same project as your sign-in ID).</li>
+      <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → <b>Create credentials → API key</b>.</li>
+      <li>Edit the key: under <b>Website restrictions</b> add <code id="ytOrigin"></code>, under <b>API restrictions</b> choose <b>YouTube Data API v3</b>. Save.</li>
+      <li>Paste the key (it starts with <code>AIza</code>):</li>
+    </ol>
+    <label class="line"><input id="ytKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…"><button id="ytKeySave">Save</button><button id="ytKeyOff" class="danger hide">Remove</button></label>
+    <p id="ytState" class="status" role="status"></p>
+    <div id="ytUsage" class="usage"></div>
+  </details>
+  <details class="desk" id="habitBox">
+    <summary>Your listening on this device</summary>
+    <p class="dim">The player notes which songs you finish and which you skip, and for how long you listen. It stays in this browser and is sent nowhere.
+      Shuffle uses it: songs you often skip come up less, songs you finish a little more.</p>
+    <div id="habits"></div>
+    <div class="bar"><button id="habitClear" class="danger">Forget my listening</button></div>
+  </details>
   <div class="actions"><button id="setClose">Close</button></div>
 </dialog>
 
@@ -426,6 +457,7 @@
     <button id="fTabReq" role="tab">Requests <span id="fReqN"></span></button>
   </div>
   <div id="fCountryBar" class="bar wrap"><span id="fTopSource" class="chips seg" role="group" aria-label="Chart from"></span>
+    <select id="fTopLang" aria-label="Language of the top songs"></select>
     <span id="fCountryChips" class="chips flags" role="group" aria-label="Country"></span>
     <select id="fCountry" aria-label="More countries"></select>
     <label class="sortBy">Sort <select id="fSort" aria-label="Sort the results"></select></label></div>

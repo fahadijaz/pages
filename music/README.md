@@ -11,7 +11,8 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `language.js` | Works out each song's language from its writing, a few known artists, title words and the artist's other songs. Same rules and word lists as the desktop collector. |
 | `drive.js` | Google Drive as the library: sign-in with the user's own sign-in ID (redirect flow, no pop-up), listing the music folder and its subfolders, streaming, small files in `_player/`, uploads. |
 | `qr.js` | QR code generator (Kazuhiko Arase, MIT) for the setup code shown to other devices. |
-| `find.js` | Finding music to add: catalogue search and top songs (iTunes) in the shape the Find screen shows, request state labels. |
+| `find.js` | Finding music to add: catalogue search and top songs (iTunes) in the shape the Find screen shows, request state labels. Regions and `LANGUAGE_CHARTS` (top songs by language). |
+| `youtube.js` | Optional YouTube search with the person's own Data API key: request addresses, answers as songs, and the usage record (units per day against the 10,000 allowance). Used only where no PC is reachable and a key is saved. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
 | `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs`, `node music/dev/test_find.mjs`, `node music/dev/test_drive.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
@@ -63,7 +64,7 @@ The page follows these rules: one skip link to the songs, tabs and dialogs work 
 
 ## The car (no camera, slow typing)
 
-Save the sign-in ID in `config.json` next to the page once (Settings → Google Drive → step 6 has *Copy* and *Open the file*; a sign-in ID is not a secret). Then any new device only needs the page address: open ⚙ → Google Drive → **Sign in**. The music folder is found by itself (the folder that holds the PC's `_player` folder).
+Save the sign-in ID in `config.json` next to the page once (Settings → Google Drive → step 6 has *Copy* and *Open the file*; a sign-in ID is not a secret). Then any new device only needs the page address: open ⚙ → Google Drive → **Sign in**. The music folder is found by itself (the folder that holds the PC's `_player` folder). `config.json` may also hold `youtubeApiKey` (restrict the key to this page's address and to YouTube Data API v3 first; the file is public).
 
 ## Big player, tiles, folders
 
