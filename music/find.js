@@ -57,6 +57,20 @@ export function topSongs(payload) {
   return out;
 }
 
+/** Apple Music's "most played" chart: used when the older chart is empty for a country. Sizes 10, 25, 50 or 100. */
+export function topPlayedUrl(country = "us", limit = 50) {
+  const size = [10, 25, 50, 100].find((n) => n >= limit) || 100;
+  return `https://rss.applemarketingtools.com/api/v2/${(country || "us").toLowerCase().replace(/[^a-z]/g, "").slice(0, 2) || "us"}/music/most-played/${size}/songs.json`;
+}
+/** Songs from that chart, same shape as topSongs (it has no samples). */
+export function topPlayed(payload) {
+  const results = payload && payload.feed && Array.isArray(payload.feed.results) ? payload.feed.results : [];
+  return results.filter((r) => r && r.name && r.artistName).map((r) => ({
+    artist: String(r.artistName).trim(), title: String(r.name).trim(), album: "", year: String(r.releaseDate || "").slice(0, 4),
+    genre: Array.isArray(r.genres) && r.genres[0] ? String(r.genres[0].name || "") : "",
+    art: String(r.artworkUrl100 || "").replace(/\/\d+x\d+bb\./, "/200x200bb."), preview: "", duration: 0, link: String(r.url || "") }));
+}
+
 /** Label for a request's state. */
 export function stateLabel(r) {
   if (r.state === "downloading") return r.pct === null || r.pct === undefined ? "Downloading…" : `Downloading ${Math.round(r.pct)} %`;

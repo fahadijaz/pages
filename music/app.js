@@ -5,12 +5,14 @@ import { songs as songStore, covers, audio as audioStore, settings, space, prote
 import { readTags, fromFileName } from "./tags.js";
 import { SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
-import { SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
+import { topPlayed, topPlayedUrl, SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
 import { lrclibUrls, fromLrclib, lyricIndex } from "./lyrics.js";
 import { Drive, PLAYER_DIR, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
-const ROW = 76;                 // px, matches --row in app.css
+let ROW = 64;                   // px, read from --row in app.css (it depends on the device and the Size setting)
+function readRow() { const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--row")); if (v > 0) ROW = v; }
+readRow();
 const OVERSCAN = 6;             // rows drawn above and below the visible part
 const THUMB = 200;              // px, cover thumbnails kept in the library
 const SAVE_POSITION_MS = 5000;
@@ -198,7 +200,8 @@ const drive = {
       const s = { id: f.id, file: f.file, title: m ? m.title : guess.title, artist: m ? m.artist : guess.artist, album: m?.album || "",
                   year: m?.year || "", genre: m?.genre || "", duration: m?.duration || 0, size: f.size, ext: f.name.split(".").pop().toLowerCase(),
                   added: m?.added || f.modified, fav: !!m?.fav, plays: m?.plays || 0, lastPlayed: m?.lastPlayed || 0,
-                  lang: m?.lang || "", indexed: !!m };
+                  lang: m?.lang || "", indexed: !!m, views: m?.views || 0, uploaded: m?.uploaded || "", source: m?.source || "",
+                  lufs: typeof m?.lufs === "number" ? m.lufs : null };
       if (m) { s.langs = m.langs || []; s.langSource = m.langSource || ""; }
       const o = this.overlay[f.file];
       if (o) {                                // a change sent from here that the PC has not taken in yet
@@ -385,6 +388,7 @@ function refresh(recount = true) {
     $("fhText").textContent = `${hidden} more song${hidden === 1 ? "" : "s"} match “${state.query}” but are hidden by ${why}.`;
   }
   $("langFilter").classList.toggle("active", !!state.language);
+  saveView();
   $("empty").classList.toggle("hide", state.all.length > 0);
   rowsBox.classList.toggle("hide", state.all.length === 0);
   showBanner(pl);
@@ -447,6 +451,9 @@ function rowFor(song, i) {
   if (song.artist) { const by = document.createElement("span"); by.className = "by"; by.dataset.act = "artist"; by.textContent = song.artist; artist.append(by); }
   else artist.append("Unknown artist");
   if (song.album) artist.append(" · " + song.album);
+  const extra = state.sort === "views" ? (song.views ? views(song.views) + " views" : "views unknown")
+    : state.sort === "uploaded" ? (song.uploaded ? "online since " + dateOf(song.uploaded) : "upload date unknown") : state.sort === "year" ? song.year : "";
+  if (extra) artist.append(" · " + extra);
   text.append(title, artist);
   const chips = (song.langs || []).slice(0, 2).map((lang, n) => {
     const chip = document.createElement("span"); chip.className = "chip" + (n ? " second" : ""); chip.textContent = lang; chip.style.color = colorFor(lang);
@@ -472,7 +479,8 @@ function rowFor(song, i) {
   return row;
 }
 scroller.addEventListener("scroll", () => { if (!drawPending) { drawPending = true; requestAnimationFrame(() => draw(false)); } }, { passive: true });
-window.addEventListener("resize", () => draw(true));
+window.addEventListener("resize", () => { readRow(); refreshHeights(); });
+function refreshHeights() { rowsBox.style.height = state.shown.length * ROW + "px"; draw(true); }
 rowsBox.addEventListener("click", (e) => {
   const row = e.target.closest(".row"); if (!row) return;
   const song = state.byId.get(row.dataset.id); if (!song) return;
@@ -590,7 +598,9 @@ function openSongMenu(song) {
   state.menuFor = song.id;
   $("sdTitle").textContent = song.title;
   $("sdInfo").textContent = [song.artist, song.album, song.year, song.genre, (song.langs || []).join(" / "), song.duration ? clock(song.duration) : "",
-                             size(song.size), song.plays ? `played ${song.plays}×` : ""].filter(Boolean).join(" · ");
+                             size(song.size), song.plays ? `played ${song.plays}×` : "", song.views ? `${views(song.views)} views online` : "",
+                             song.uploaded ? `online since ${dateOf(song.uploaded)}` : "", typeof song.lufs === "number" ? `${song.lufs.toFixed(1)} LUFS` : ""].filter(Boolean).join(" · ");
+  $("sdSource").classList.toggle("hide", !song.source);
   $("sdArtist").classList.toggle("hide", !song.artist || state.artist === song.artist);
   $("sdTake").classList.toggle("hide", !currentList());
   $("sdRemove").classList.toggle("hide", source !== local);
@@ -626,6 +636,7 @@ $("edSave").onclick = async () => {
 $("sdNext").onclick = () => { const id = state.menuFor; $("songDialog").close(); addToQueue([id], true); };
 $("sdAddTo").onclick = () => { const id = state.menuFor; $("songDialog").close(); openAddTo([id]); };
 $("sdArtist").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) openArtist(s.artist); };
+$("sdSource").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s && s.source) window.open(s.source, "_blank", "noopener"); };
 $("sdQueue").onclick = () => { const id = state.menuFor; $("songDialog").close(); addToQueue([id], false); };
 $("sdReveal").onclick = async () => {
   const id = state.menuFor; $("songDialog").close();
@@ -687,7 +698,7 @@ async function playSong(id, position = 0, autoplay = true) {
   if (state.url) URL.revokeObjectURL(state.url);
   state.url = got.owned ? got.url : null;
   state.current = id; state.played.add(id);
-  player.src = got.url;
+  player.src = got.url; applyVolume();
   if (position > 0) {
     const jump = () => { player.currentTime = position; };
     if (player.readyState >= 1) jump(); else player.addEventListener("loadedmetadata", jump, { once: true });
@@ -901,10 +912,11 @@ window.addEventListener("drop", (e) => {
 // On the PC the requests go to the desktop app, which downloads them at once. Elsewhere they wait on this device.
 const find = { tab: "results", results: [], top: [], requests: [], country: "us", timer: 0, preview: new Audio(), previewing: "", canCollect: false,
                links: [], picked: new Set(), csv: null,
-               limit: 0, sort: "relevance", history: [], last: null, countryUse: {} };
-const FIND_PAGE = { catalogue: 40, youtube: 25 };            // results per page; "Show more" adds this many
-const FIND_MAX = { catalogue: 200, youtube: 50 };            // the most each service gives
+               limit: 0, topLimit: 50, sort: "relevance", history: [], last: null, countryUse: {} };
+const FIND_PAGE = { catalogue: 40, youtube: 25, top: 50 };            // results per page; "Show more" adds this many
+const FIND_MAX = { catalogue: 200, youtube: 50, top: 200 };            // the most each service gives
 const FIND_SORTS = { relevance: "Best match", title: "Title", artist: "Artist", newest: "Newest", longest: "Longest", shortest: "Shortest", views: "Most viewed" };
+const FLAG_IMAGES = "https://flagcdn.com/w40";                 // small flag pictures; the emoji flag is the fallback
 const COUNTRY_CHIPS = 6;                                     // countries shown as buttons, most used first
 const COUNTRY_DEFAULTS = ["us", "gb", "in", "pk", "no", "se"]; // fill the buttons until enough countries have been used
 const requestsApi = {
@@ -960,24 +972,37 @@ async function catalogue(kind) {
     return data;
   }
   if (source === desktop) {
-    const url = kind === "top" ? "api/top?country=" + find.country
+    const url = kind === "top" ? "api/top?country=" + find.country + "&limit=" + find.topLimit
       : "api/find?q=" + encodeURIComponent($("fQuery").value) + "&kind=" + $("fKind").value + "&country=" + find.country + "&limit=" + find.limit;
     const r = await fetch(url, { cache: "no-store" }), data = await r.json();
     if (!r.ok) throw new Error(data.error || "no answer");
     return data;
   }
-  if (kind === "top") return topSongs(await getJson(topUrl(find.country), { jsonp: false }));
+  if (kind === "top") {
+    const songs = topSongs(await getJson(topUrl(find.country, find.topLimit), { jsonp: false }));
+    return songs.length ? songs : topPlayed(await getJson(topPlayedUrl(find.country, find.topLimit), { jsonp: false }).catch(() => ({})));
+  }
   return catalogueSongs(await getJson(catalogueUrl($("fQuery").value, $("fKind").value, find.country, find.limit)));
 }
+function dateOf(ymd) { const s = String(ymd || ""); return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s; }
 function views(n) {
   for (const [d, x] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (n >= d) { const v = n / d; return (v < 10 ? v.toFixed(1).replace(".0", "") : Math.floor(v)) + x; }
   return String(n);
 }
 function requestFor(song) { const k = songKey(song.artist, song.title); return find.requests.find((r) => songKey(r.artist, r.title) === k); }
 function inLibrary(song) { const k = songKey(song.artist, song.title); return state.all.some((s) => songKey(s.artist, s.title) === k); }
+/** Play a found song's 30-second sample; when it ends, the next one in the list with a sample follows. */
+function playSample(song) {
+  if (find.previewing === song.preview) { if (find.preview.paused) find.preview.play().catch(() => {}); else find.preview.pause(); return; }
+  player.pause(); find.previewing = song.preview; find.previewTitle = `${song.title} · ${song.artist}`; find.preview.src = song.preview;
+  find.sampleList = (artistView.tab === "more" && $("artistDialog").open) ? artistView.more : sortedFind(find.tab === "top" ? find.top : find.results);
+  find.preview.play().catch(() => { toast("The sample cannot be played here"); stopPreview(); renderFind(); });
+  renderFind(); if ($("artistDialog").open) renderArtist();
+}
 function stopPreview() { find.preview.pause(); find.previewing = ""; showPreviewBar(); }
 function findRow(song) {
-  const row = document.createElement("div"); row.className = "frow";
+  const row = document.createElement("div"); row.className = "frow" + (song.preview ? " playable" : "") + (song.preview && find.previewing === song.preview ? " sampling" : "");
+  if (song.preview) row.onclick = (e) => { if (!e.target.closest("button, a, input, select")) playSample(song); };
   const img = song.art ? new Image() : document.createElement("div");
   if (song.art) { img.loading = "lazy"; img.alt = ""; img.src = song.art; img.onerror = () => { img.style.visibility = "hidden"; }; } else img.className = "ph";
   const text = document.createElement("div"); text.className = "text";
@@ -999,9 +1024,7 @@ function findRow(song) {
     b.innerHTML = svg(playing ? "pause" : "play");
     b.onclick = () => {
       if (find.previewing === song.preview) { stopPreview(); renderFind(); return; }
-      player.pause(); find.previewing = song.preview; find.previewTitle = `${song.title} · ${song.artist}`; find.preview.src = song.preview;
-      find.preview.play().catch(() => { toast("The sample cannot be played here"); stopPreview(); renderFind(); });
-      renderFind();
+      playSample(song);
     };
     row.append(b);
   }
@@ -1095,9 +1118,15 @@ function renderFind() {
     const list = sortedFind(find.tab === "top" ? find.top : find.results);
     box.replaceChildren(...list.map(findRow));
     const service = $("fKind").value === "youtube" ? "youtube" : "catalogue";
-    if (find.tab === "results" && list.length && list.length >= find.limit && find.limit < FIND_MAX[service]) {
-      const more = document.createElement("button"); more.className = "showMore"; more.textContent = `Show more results (up to ${Math.min(FIND_MAX[service], find.limit + FIND_PAGE[service])})`;
-      more.onclick = () => runFind("search", { more: true }); box.append(more);
+    const [lim, page, max] = find.tab === "top" ? [find.topLimit, FIND_PAGE.top, FIND_MAX.top] : [find.limit, FIND_PAGE[service], FIND_MAX[service]];
+    if (list.length && list.length >= lim && lim < max) {
+      const more = document.createElement("button"); more.className = "showMore"; more.textContent = `Show more (up to ${Math.min(max, lim + page)})`;
+      more.onclick = () => runFind(find.tab === "top" ? "top" : "search", { more: true }); box.append(more);
+    }
+    if (find.tab === "top" && !list.length && find.topTried === find.country && find.canCollect) {
+      const yt = document.createElement("button"); yt.className = "showMore"; yt.textContent = `Search YouTube for top songs in ${COUNTRIES[find.country]}`;
+      yt.onclick = () => { $("fQuery").value = `top songs ${COUNTRIES[find.country]} ${new Date().getFullYear()}`; $("fKind").value = "youtube"; runFind("search"); };
+      box.append(yt);
     }
   }
   box.scrollTop = keep;
@@ -1111,7 +1140,7 @@ let lastDone = -1;
 async function pollRequests() {
   try { find.requests = await requestsApi.list(); } catch (e) { return; }
   const done = find.requests.filter((r) => r.state === "done").length;
-  if (lastDone >= 0 && done > lastDone && source === desktop) reload();       // a download finished: show the new song
+  if (lastDone >= 0 && done > lastDone) liveCheck();       // a download finished: show the new song without stopping playback
   lastDone = done;
   renderFind();
   if ($("artistDialog").open && artistView.tab === "more") renderArtist();
@@ -1129,12 +1158,14 @@ async function runFind(kind, { more = false, back = false } = {}) {
     find.last = { q, kind: how };
     find.limit = FIND_PAGE[service];
   }
-  if (more) find.limit = Math.min(FIND_MAX[service], find.limit + FIND_PAGE[service]);
+  if (more && kind === "top") find.topLimit = Math.min(FIND_MAX.top, find.topLimit + FIND_PAGE.top);
+  else if (more) find.limit = Math.min(FIND_MAX[service], find.limit + FIND_PAGE[service]);
+  if (kind === "top" && !more) find.topLimit = FIND_PAGE.top;
   $("fStatus").textContent = kind === "top" ? "Loading top songs…" : more ? "Loading more…" : "Searching…";
   renderFind();
   try {
     const songs = await catalogue(kind);
-    if (kind === "top") find.top = songs; else find.results = songs;
+    if (kind === "top") { find.top = songs; find.topTried = find.country; } else find.results = songs;
     $("fStatus").textContent = songs.length ? `${songs.length} song${songs.length === 1 ? "" : "s"}.` + (songs.some((x) => x.preview) ? " ▶ plays a 30-second sample." : "") : "Nothing found.";
   } catch (e) {
     $("fStatus").textContent = kind === "top" && source !== desktop ? "Top songs could not be loaded here. They work in the PC version."
@@ -1177,7 +1208,9 @@ function renderCountryChips() {
   for (const c of COUNTRY_DEFAULTS) if (codes.length < COUNTRY_CHIPS && !codes.includes(c)) codes.push(c);    // until you have favourites
   const flag = (c) => c.toUpperCase().replace(/./g, (ch) => String.fromCodePoint(127397 + ch.charCodeAt(0)));
   $("fCountryChips").replaceChildren(...codes.slice(0, COUNTRY_CHIPS).map((c) => {
-    const b = document.createElement("button"); b.type = "button"; b.textContent = `${flag(c)} ${COUNTRIES[c]}`; b.setAttribute("aria-pressed", String(c === find.country));
+    const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", String(c === find.country));
+    const img = new Image(); img.alt = ""; img.loading = "lazy"; img.src = `${FLAG_IMAGES}/${c}.png`; img.onerror = () => img.replaceWith(flag(c));    // Windows has no flag emoji
+    b.append(img, " " + COUNTRIES[c]);
     b.onclick = () => { useCountry(c); find.top = []; if (find.tab === "top") runFind("top"); else if (find.tab === "results" && $("fQuery").value.trim()) runFind("search"); };
     return b;
   }));
@@ -1275,7 +1308,12 @@ $("fCsvRun").onclick = async () => {
   } catch (e) { toast("Could not start: " + e.message); $("fCsvRun").disabled = false; }
 };
 $("fCountry").onchange = () => { useCountry($("fCountry").value); find.top = []; if (find.tab === "top") runFind("top"); };
-find.preview.addEventListener("ended", () => { stopPreview(); renderFind(); });
+find.preview.addEventListener("ended", () => {
+  const list = (find.sampleList || []).filter((s) => s.preview), i = list.findIndex((s) => s.preview === find.previewing);
+  const next = i >= 0 ? list[i + 1] : null;
+  if (next && ($("findDialog").open || $("artistDialog").open)) { find.previewing = ""; playSample(next); return; }
+  stopPreview(); renderFind();
+});
 player.addEventListener("play", () => { if (find.previewing) { stopPreview(); if ($("findDialog").open) renderFind(); } });
 
 // ---------- search, sort, filter ----------
@@ -1284,6 +1322,51 @@ $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchT
 $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(false); };
 $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
+
+/** Show an error in a box, with a link to the page that fixes it when there is one. */
+function showError(box, what, e) {
+  box.replaceChildren(document.createTextNode(`${what}: ${e.message}`));
+  if (e.help) { const a = document.createElement("a"); a.href = e.help; a.target = "_blank"; a.rel = "noopener"; a.textContent = " Open the page to fix it"; box.append(a); }
+}
+
+// ---------- this device remembers its view: search, filters, scroll, queue, lyrics ----------
+const VIEW_SAVE_MS = 400;
+let viewMemory = {}, viewTimer = 0;
+const viewKey = () => "view:" + (source === desktop ? "pc" : source === drive ? "drive" : "browser");
+async function restoreView() {
+  viewMemory = await settings.get(viewKey(), {}) || {};
+  state.query = viewMemory.query || ""; $("search").value = state.query;
+  state.language = viewMemory.language || ""; state.favOnly = !!viewMemory.favOnly;
+  state.artist = viewMemory.artist || ""; state.playlistId = viewMemory.playlistId || "";
+  setModeIcons();
+}
+function saveView() {
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => settings.set(viewKey(), {
+    query: state.query, language: state.language, favOnly: state.favOnly, artist: state.artist, playlistId: state.playlistId,
+    scroll: scroller.scrollTop, upNext: state.upNext.slice(0, 500), lyrics: lyrics.open }), VIEW_SAVE_MS);
+}
+scroller.addEventListener("scroll", saveView, { passive: true });
+
+// ---------- new songs appear by themselves (other devices, finished downloads) ----------
+const LIVE_MS = { desktop: 30000, drive: 60000 };
+let liveBusy = false;
+const libraryPrint = (list) => list.map((x) => `${x.id}:${x.title}:${x.artist}:${x.fav ? 1 : 0}:${x.lang || ""}:${x.album || ""}`).join("|");
+async function liveCheck() {
+  if (liveBusy || source === local || document.hidden || !state.all.length) return;
+  liveBusy = true;
+  try {
+    const fresh = await source.list();
+    if (libraryPrint(fresh) !== libraryPrint(state.all)) {
+      const before = new Set(state.all.map((x) => x.id)), added = fresh.filter((x) => !before.has(x.id));
+      state.all = fresh; state.byId = new Map(fresh.map((x) => [x.id, x]));
+      refresh();
+      if (added.length) toast(added.length === 1 ? `New: ${added[0].title}` : `${added.length} new songs`);
+    }
+  } catch (e) { /* offline or signed out: try again next time */ }
+  liveBusy = false;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
 
 // ---------- windows: close with a click outside, ✕ in the corner; they reopen as they were ----------
 for (const dlg of document.querySelectorAll("dialog")) {
@@ -1344,6 +1427,7 @@ function addToQueue(ids, first) {
   toast(ids.length === 1 ? (first ? "Plays next" : "Added to the play queue") : `${ids.length} songs ${first ? "play next" : "added to the play queue"}`);
 }
 function updateQueueBadge() {
+  saveView();
   const n = state.upNext.length;
   $("queueN").textContent = n; $("queueN").classList.toggle("hide", !n);
   if ($("queueDialog").open) renderQueue();
@@ -1466,19 +1550,26 @@ $("arQueue").onclick = () => addToQueue(artistSongs(artistView.name).map((s) => 
 $("arShow").onclick = () => { $("artistDialog").close(); showArtist(artistView.name); };
 
 // ---------- volume (computers; phones use their own buttons) ----------
+const TARGET_LUFS = -14;                 // songs louder than this are turned down to it (quieter ones play at full volume)
+let userVolume = 1, levelOn = true;
+function levelOf(song) { return levelOn && song && typeof song.lufs === "number" ? Math.min(1, Math.pow(10, (TARGET_LUFS - song.lufs) / 20)) : 1; }
+function applyVolume() { player.volume = Math.max(0, Math.min(1, userVolume * levelOf(state.byId.get(state.current)))); }
 function setVolume(v, quiet) {
-  player.volume = Math.max(0, Math.min(1, v)); if (player.volume > 0) player.muted = false;
-  settings.set("volume", player.volume); showVolume(); if (!quiet) toast(`Volume ${Math.round(player.volume * 100)}%`);
+  userVolume = Math.max(0, Math.min(1, v)); if (userVolume > 0) player.muted = false;
+  applyVolume(); settings.set("volume", userVolume); showVolume(); if (!quiet) toast(`Volume ${Math.round(userVolume * 100)}%`);
 }
 function showVolume() {
-  $("volume").value = Math.round((player.muted ? 0 : player.volume) * 100);
-  $("mute").textContent = player.muted || player.volume === 0 ? "🔇" : player.volume < 0.5 ? "🔉" : "🔊";
+  $("volume").value = Math.round((player.muted ? 0 : userVolume) * 100);
+  $("mute").textContent = player.muted || userVolume === 0 ? "🔇" : userVolume < 0.5 ? "🔉" : "🔊";
   $("mute").setAttribute("aria-pressed", String(player.muted)); $("mute").setAttribute("aria-label", player.muted ? "Unmute" : "Mute");
 }
 function toggleMute() { player.muted = !player.muted; settings.set("muted", player.muted); showVolume(); toast(player.muted ? "Muted" : "Sound on"); }
 $("volume").addEventListener("input", () => setVolume($("volume").value / 100, true));
 $("mute").onclick = toggleMute;
-settings.get("volume", 1).then((v) => { player.volume = v; return settings.get("muted", false); }).then((m) => { player.muted = m; showVolume(); });
+settings.get("volume", 1).then((v) => { userVolume = v; applyVolume(); return settings.get("muted", false); }).then((m) => { player.muted = m; showVolume(); });
+try { levelOn = localStorage.getItem("level") !== "off"; } catch (e) { /* default on */ }
+$("levelOn").checked = levelOn;
+$("levelOn").onchange = () => { levelOn = $("levelOn").checked; try { localStorage.setItem("level", levelOn ? "on" : "off"); } catch (e) { /* this visit */ } applyVolume(); };
 
 // ---------- keyboard shortcuts ----------
 const KEYS = [
@@ -1498,7 +1589,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
   const song = state.byId.get(state.current);
   const act = {
-    k: togglePlay, "+": () => setVolume(player.volume + 0.1), "=": () => setVolume(player.volume + 0.1), "-": () => setVolume(player.volume - 0.1),
+    k: togglePlay, "+": () => setVolume(userVolume + 0.1), "=": () => setVolume(userVolume + 0.1), "-": () => setVolume(userVolume - 0.1),
     m: toggleMute, s: () => $("shuffle").click(), r: () => $("repeat").click(), y: () => $("lyricsBtn").click(), q: () => $("queueBtn").click(),
     j: jumpToPlaying, f: () => { if (song) { toggleFav(song); toast(song.fav ? "Favourite" : "Not a favourite"); } }, a: () => { if (song) openArtist(song.artist); },
     "?": () => $("keysDialog").showModal(),
@@ -1520,6 +1611,15 @@ for (const r of document.querySelectorAll('input[name="theme"]')) {
   r.onchange = () => { try { localStorage.setItem("theme", r.value); } catch (e) { /* kept for this visit only */ } applyTheme(r.value); };
 }
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyTheme(savedTheme()));
+function applySize(choice) {
+  if (choice === "compact" || choice === "large") document.documentElement.dataset.size = choice; else delete document.documentElement.dataset.size;
+  for (const r of document.querySelectorAll('input[name="size"]')) r.checked = r.value === (choice || "auto");
+  readRow(); refreshHeights();
+}
+for (const r of document.querySelectorAll('input[name="size"]')) {
+  r.onchange = () => { try { localStorage.setItem("size", r.value); } catch (e) { /* this visit only */ } applySize(r.value); };
+}
+applySize((() => { try { return localStorage.getItem("size") || "auto"; } catch (e) { return "auto"; } })());
 applyTheme(savedTheme());
 
 // ---------- lyrics ----------
@@ -1555,7 +1655,7 @@ async function showLyrics() {
   $("lyrTitle").textContent = song ? `${song.title}${song.artist ? " · " + song.artist : ""}` : "";
   if (!song) { $("lyrStatus").textContent = "Play a song to see its lyrics."; $("lyrLines").replaceChildren(); return; }
   if (lyrics.forSong === song.id) return;
-  lyrics.forSong = song.id; lyrics.data = null; lyrics.at = -2;
+  lyrics.forSong = song.id; lyrics.data = null; lyrics.at = -2; $("lyrTranslate").classList.add("hide");
   $("lyrLines").replaceChildren(); $("lyrStatus").textContent = "Looking for the lyrics…";
   let data;
   try { data = await lyricsFor(song); } catch (e) { $("lyrStatus").textContent = "Lyrics need an internet connection."; lyrics.forSong = ""; return; }
@@ -1563,6 +1663,9 @@ async function showLyrics() {
   lyrics.data = data;
   if (!data) { $("lyrStatus").textContent = "No lyrics found for this song."; return; }
   $("lyrStatus").textContent = data.synced.length ? "" : "These lyrics are not timed.";
+  const text = data.plain.slice(0, 4500), to = (navigator.language || "en").slice(0, 2);
+  $("lyrTranslate").href = `https://translate.google.com/?sl=auto&tl=${to}&op=translate&text=${encodeURIComponent(text)}`;
+  $("lyrTranslate").classList.remove("hide");
   const box = $("lyrLines"); box.classList.toggle("plain", !data.synced.length);
   box.replaceChildren(...(data.synced.length ? data.synced : data.plain.split("\n").map((l) => [null, l])).map(([t, l]) => {
     const p = document.createElement("p"); p.textContent = l || "♪";
@@ -1584,18 +1687,23 @@ function followLyrics(force) {
 }
 for (const ev of ["wheel", "pointerdown", "keydown"]) $("lyricsPanel").addEventListener(ev, () => { lyrics.held = Date.now(); }, { passive: true });
 function setLyricsOpen(open) {
-  lyrics.open = open; document.body.classList.toggle("lyrics", open);
+  lyrics.open = open; document.body.classList.toggle("lyrics", open); saveView();
   $("lyricsPanel").classList.toggle("hide", !open); $("lyricsBtn").setAttribute("aria-pressed", String(open));
   if (open) { showLyrics(); $("lyricsPanel").focus({ preventScroll: true }); } else $("lyricsBtn").focus({ preventScroll: true });
 }
 $("lyricsBtn").onclick = () => setLyricsOpen(!lyrics.open);
 $("lyrClose").onclick = () => setLyricsOpen(false);
+$("lyrAgain").onclick = async () => {
+  const song = state.byId.get(state.current); if (!song) return;
+  await settings.set("lyr:" + songKey(song.artist, song.title), null); lyrics.forSong = ""; showLyrics();
+};
 $("lyricsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") setLyricsOpen(false); });
 player.addEventListener("timeupdate", () => followLyrics(false));
 
 // ---------- library tools on the PC: import, duplicates, low quality ----------
-const TOOL_TABS = { import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", covers: "tTabCovers", export: "tTabExport" };
-const TOOL_BOXES = { import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", covers: "tCoversBox", export: "tExportBox" };
+const TOOL_TABS = { import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
+const TOOL_BOXES = { import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
+const CHECK_LABELS = { cover: "Cover", album: "Album", year: "Year", genre: "Genre", language: "Language", popularity: "Views", loudness: "Loudness", lyrics: "Lyrics" };
 const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
 const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
                 filter: "all", dups: [], keep: new Map(), low: [], lowPick: new Set() };
@@ -1613,6 +1721,7 @@ function toolsTab(tab) {
   if (tab === "follow") loadFollows();
   if (tab === "watch") loadWatched();
   if (tab === "export") loadExport();
+  if (tab === "check") loadCheck();
   renderTools();
 }
 function follow(job, done) {                       // poll a job until it ends
@@ -1763,7 +1872,7 @@ function renderLow() {
 function renderTools() {
   $("tFilters").classList.add("hide"); $("tGo").classList.add("hide");
   if (!(tools.job && tools.job.state === "running")) $("tStatus").textContent = "";
-  const draw = { import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched }[tools.tab];
+  const draw = { import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
   if (draw) draw(); else $("tList").replaceChildren();
 }
 function rowOf(title, sub, buttons = []) {
@@ -1778,6 +1887,66 @@ function button(label, onclick, aria) {
   const b = document.createElement("button"); b.textContent = label; b.onclick = onclick; if (aria) b.setAttribute("aria-label", aria);
   return b;
 }
+// check songs: what is missing, and fix it
+async function loadCheck() {
+  $("tStatus").textContent = "Checking…";
+  try { tools.check = await (await fetch("api/tools/check", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  for (const c of tools.check) {
+    const s = state.byId.get(c.id), known = s ? await settings.get("lyr:" + songKey(s.artist, s.title), null) : null;
+    if (!(known && (known.synced || known.plain))) c.missing.push("lyrics");
+  }
+  tools.checkPick = tools.checkPick || new Set(); tools.checkFilter = tools.checkFilter || "";
+  renderTools();
+}
+function checkShown() { return (tools.check || []).filter((c) => (tools.checkFilter ? c.missing.includes(tools.checkFilter) : c.missing.length)); }
+function renderCheck() {
+  if (!tools.check) return;
+  const counts = {}; for (const c of tools.check) for (const m of c.missing) counts[m] = (counts[m] || 0) + 1;
+  const chip = (key, label) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", String(tools.checkFilter === key));
+    b.onclick = () => { tools.checkFilter = key; tools.checkPick.clear(); renderTools(); }; return b; };
+  $("tCheckFilters").replaceChildren(chip("", `Anything missing ${tools.check.filter((c) => c.missing.length).length}`),
+    ...Object.keys(CHECK_LABELS).filter((k) => counts[k]).map((k) => chip(k, `${CHECK_LABELS[k]} ${counts[k]}`)));
+  const shown = checkShown();
+  $("tList").replaceChildren(...shown.slice(0, 400).map((c) => {
+    const row = document.createElement("label"); row.className = "frow";
+    const box = document.createElement("input"); box.type = "checkbox"; box.checked = tools.checkPick.has(c.id);
+    box.onchange = () => { if (box.checked) tools.checkPick.add(c.id); else tools.checkPick.delete(c.id); renderCheckButtons(); };
+    const text = document.createElement("div"); text.className = "text";
+    const t = document.createElement("div"); t.className = "title"; t.textContent = c.title;
+    const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = c.artist || "Unknown artist";
+    const miss = document.createElement("div"); miss.className = "state warn"; miss.textContent = c.missing.length ? "Missing: " + c.missing.map((m) => CHECK_LABELS[m]).join(", ") : "Complete";
+    text.append(t, sub, miss);
+    const lang = button("Language", () => { state.menuFor = c.id; $("sdLang").click(); }, "Set the language of " + c.title);
+    row.append(box, text, lang); return row;
+  }));
+  $("tStatus").textContent = `${tools.check.length} songs · ${shown.length} shown` + (shown.length > 400 ? " (first 400)" : "") + ". Views and loudness come from the PC; cover and album from the music catalogue.";
+  $("tCheckAll").checked = shown.length > 0 && shown.every((c) => tools.checkPick.has(c.id));
+  renderCheckButtons();
+}
+function renderCheckButtons() {
+  const n = tools.checkPick.size, what = n ? `${n} ticked` : "all shown";
+  for (const id of ["tFixCovers", "tFixPop", "tFixLoud", "tFixLyrics"]) $(id).title = "For " + what;
+}
+const checkIds = () => tools.checkPick.size ? [...tools.checkPick] : checkShown().map((c) => c.id);
+$("tCheckAll").onchange = () => { tools.checkPick = new Set($("tCheckAll").checked ? checkShown().map((c) => c.id) : []); renderTools(); };
+$("tFixCovers").onclick = async () => follow(await postJson("api/tools/covers", { mode: "missing", ids: checkIds() }), async (j) => {
+  coverUrls.clear(); shownCovers.clear(); await reload(); await loadCheck();
+  $("tStatus").textContent = `${j.result.updated} updated · ${j.result.no_match} not found in the catalogue · ${j.result.failed} failed`; });
+$("tFixPop").onclick = async () => follow(await postJson("api/tools/popularity", { ids: checkIds() }), async (j) => {
+  await reload(); await loadCheck(); $("tStatus").textContent = `Views found for ${j.result.found} · nothing found for ${j.result.none} · ${j.result.failed} failed`; });
+$("tFixLoud").onclick = async () => follow(await postJson("api/tools/loudness", { ids: checkIds() }), async (j) => {
+  await reload(); await loadCheck(); $("tStatus").textContent = `${j.result.measured} measured · ${j.result.failed} could not be measured`; });
+$("tFixLyrics").onclick = async () => {
+  const ids = checkIds().filter((id) => (tools.check.find((c) => c.id === id) || { missing: [] }).missing.includes("lyrics"));
+  let found = 0, n = 0;
+  for (const id of ids) {
+    const s = state.byId.get(id); if (!s) continue;
+    n++; $("tStatus").textContent = `Lyrics ${n} / ${ids.length}: ${s.title}`;
+    try { await settings.set("lyr:" + songKey(s.artist, s.title), null); if (await lyricsFor(s)) found++; } catch (e) { break; }
+  }
+  await loadCheck(); $("tStatus").textContent = `Lyrics found for ${found} of ${n} songs.`;
+};
+
 // followed links
 async function loadFollows() {
   try { tools.follows = await (await fetch("api/tools/follows", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
@@ -1980,6 +2149,7 @@ async function reload() {
       emptyMessage(!looksLikeClientId(cloud.clientId) || !cloud.folderId ? "Google Drive is not set up yet" : "Signed out of Google Drive",
                    !looksLikeClientId(cloud.clientId) || !cloud.folderId ? "Finish the steps in Settings to see your music here."
                      : "Sign in to see the music in your Drive folder" + (cloud.folderName ? " " + cloud.folderName : "") + ". (" + e.message + ")");
+      if (e.help) showError($("emptyText"), "Google Drive", e);
       refresh(); return;
     }
     toast("Could not read the library: " + e.message); return;
@@ -2072,10 +2242,11 @@ $("dFolderFind").onclick = async () => {
     const found = (await (await api()).findFolders($("dFolderQ").value)).slice(0, 30);
     if (!found.length) { box.textContent = "No folder with that name."; return; }
     for (const f of found) {
-      const b = document.createElement("button"); b.className = "big"; b.textContent = f.name;
+      const b = document.createElement("button"); b.className = "menuItem";
+      b.textContent = f.name + (f.modifiedTime ? `  ·  changed ${f.modifiedTime.slice(0, 10)}` : "");
       b.onclick = () => chooseFolder(f.id, f.name); box.append(b);
     }
-  } catch (e) { box.textContent = "Could not search: " + e.message; }
+  } catch (e) { showError(box, "Could not search", e); }
 };
 $("dFolderQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("dFolderFind").click(); } });
 $("dFolderUse").onclick = () => { const id = folderIdFrom($("dFolderLink").value); if (id) chooseFolder(id); else toast("Paste the folder's link from Drive"); };
@@ -2165,8 +2336,12 @@ async function start() {
   $("sort").value = state.sort; $("nameOrder").value = state.nameOrder;
   setModeIcons(); setPlayIcon();
   showMode(); showNowFav();
+  await restoreView();
   await reload();
   try { state.lists = await source.loadLists(); } catch (e) { state.lists = []; }
+  refresh(false);
+  if (viewMemory.scroll) requestAnimationFrame(() => { scroller.scrollTop = viewMemory.scroll; });
+  setInterval(liveCheck, source === drive ? LIVE_MS.drive : LIVE_MS.desktop);
   if (source === drive && tokenValid(driveToken)) {           // requests made before Drive was connected
     const waiting = (await settings.get("requests", [])).filter((r) => r.state === "waiting");
     if (waiting.length) {
@@ -2176,6 +2351,8 @@ async function start() {
   }
   const last = await settings.get(KEY.last, null);
   if (last && state.byId.has(last.id)) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }
+  state.upNext = (viewMemory.upNext || []).filter((id) => state.byId.has(id)); updateQueueBadge();
+  if (viewMemory.lyrics && state.current) setLyricsOpen(true);
   pollRequests();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline use is optional */ });

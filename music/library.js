@@ -1,6 +1,7 @@
 // Pure helpers for the library view: searching, sorting, play order, formatting. No page access.
 
-export const SORTS = { added: "Recently added", played: "Recently played", title: "Title", artist: "Artist", album: "Album", plays: "Most played" };
+export const SORTS = { added: "Recently added", played: "Recently played", title: "Title", artist: "Artist", album: "Album", plays: "Most played",
+                       views: "Most viewed online", uploaded: "Newest online", year: "Newest release" };
 
 // Letters that do not split into a base letter plus an accent, so "oyne" still finds "Øyne".
 const PLAIN = { "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "đ": "d", "ð": "d", "ł": "l", "þ": "th", "ı": "i" };
@@ -49,6 +50,9 @@ export function view(all, o = {}) {
   else if (sort === "album") list.sort(text("album"));
   else if (sort === "plays") list = list.filter((s) => s.plays > 0).sort((a, b) => b.plays - a.plays);
   else if (sort === "played") list = list.filter((s) => s.lastPlayed > 0).sort((a, b) => b.lastPlayed - a.lastPlayed);
+  else if (sort === "views") list.sort((a, b) => (b.views || 0) - (a.views || 0) || b.added - a.added);          // unknown views last
+  else if (sort === "uploaded") list.sort((a, b) => String(b.uploaded || "").localeCompare(String(a.uploaded || "")) || b.added - a.added);
+  else if (sort === "year") list.sort((a, b) => String(b.year || "").localeCompare(String(a.year || "")) || b.added - a.added);
   else list.sort((a, b) => b.added - a.added);
   return list;
 }

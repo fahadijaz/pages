@@ -9,7 +9,8 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
-<script>try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script>try { var t = localStorage.getItem("theme"), z = localStorage.getItem("size"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  if (z === "compact" || z === "large") document.documentElement.dataset.size = z; } catch (e) {}</script>
 </head>
 <body>
 <a class="skip" href="#scroller">Skip to the songs</a>
@@ -58,11 +59,20 @@
 <section id="lyricsPanel" class="hide" tabindex="0" role="region" aria-label="Lyrics">
   <div class="lyrHead"><b id="lyrTitle"></b><button id="lyrClose" class="icon" aria-label="Close the lyrics" title="Close the lyrics">✕</button></div>
   <p id="lyrStatus" class="dim" role="status"></p>
+  <div class="lyrTools"><a id="lyrTranslate" class="btn hide" target="_blank" rel="noopener">Translate</a><button id="lyrAgain">Search again</button></div>
   <div id="lyrLines"></div>
   <p class="dim lyrCredit">Lyrics from LRCLIB. Tap a line to jump there.</p>
 </section>
 
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
+
+<div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
+  <b id="selN"></b>
+  <button id="selAll">All</button><button id="selNone">None</button>
+  <button id="selNext">Play next</button><button id="selQueue">Add to queue</button><button id="selList">Add to playlist</button>
+  <button id="selKeep" class="hide">Keep on this device</button>
+  <button id="selDone" class="primary">Done</button>
+</div>
 
 <footer id="player" class="idle">
   <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
@@ -89,13 +99,7 @@
   </div>
 </footer>
 
-<div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
-  <b id="selN"></b>
-  <button id="selAll">All</button><button id="selNone">None</button>
-  <button id="selNext">Play next</button><button id="selQueue">Add to queue</button><button id="selList">Add to playlist</button>
-  <button id="selKeep" class="hide">Keep on this device</button>
-  <button id="selDone" class="primary">Done</button>
-</div>
+
 
 <dialog id="artistDialog" class="wide">
   <div class="artistHead"><div id="arAvatar" class="cover big"></div>
@@ -182,6 +186,7 @@
     <button id="sdAddTo" class="big">Add to playlist</button>
     <button id="sdArtist" class="big">This artist</button>
     <button id="sdReveal" class="big hide">Show in folder</button>
+    <button id="sdSource" class="big hide">Open where it came from</button>
     <button id="sdLang" class="big">Change language</button>
     <button id="sdEdit" class="big hide">Edit name and tags</button>
     <button id="sdTake" class="big hide">Remove from this playlist</button>
@@ -215,10 +220,17 @@
 </dialog>
 
 <dialog id="setDialog" class="wide">
-  <fieldset class="look"><legend>Look</legend>
-    <label><input type="radio" name="theme" value="auto"> Auto (follows this device)</label>
-    <label><input type="radio" name="theme" value="dark"> Night</label>
-    <label><input type="radio" name="theme" value="light"> Day</label>
+  <fieldset class="look"><legend>Look on this device</legend>
+    <div class="group"><b>Colours</b>
+      <label><input type="radio" name="theme" value="auto"> Auto</label>
+      <label><input type="radio" name="theme" value="dark"> Night</label>
+      <label><input type="radio" name="theme" value="light"> Day</label></div>
+    <div class="group"><b>Sound</b>
+      <label><input type="checkbox" id="levelOn"> Even out loudness <span class="dim">(songs measured on the PC play at a similar level)</span></label></div>
+    <div class="group"><b>Size</b>
+      <label><input type="radio" name="size" value="auto"> Auto</label>
+      <label><input type="radio" name="size" value="compact"> Compact</label>
+      <label><input type="radio" name="size" value="large"> Large (car)</label></div>
   </fieldset>
   <h2>Where your music is</h2>
 
@@ -316,6 +328,7 @@
     <button id="tTabFollow" role="tab">Followed links</button>
     <button id="tTabDup" role="tab">Duplicates</button>
     <button id="tTabLow" role="tab">Low quality</button>
+    <button id="tTabCheck" role="tab">Check songs</button>
     <button id="tTabCovers" role="tab">Covers</button>
     <button id="tTabExport" role="tab">Export</button>
   </div>
@@ -326,6 +339,15 @@
     <label class="check"><input id="tDisk" type="checkbox"> Search the whole folder like a disk: skip system and program folders, and sounds under a minute</label>
     <label class="check"><input id="tFake" type="checkbox"> Check for fake high bitrates (slower)</label>
     <div class="bar"><button id="tScan" class="primary">Look for songs</button></div>
+  </div>
+  <div id="tCheckBox" class="hide">
+    <p class="dim">What each song is missing. Tick songs (or none for all shown), then fix them. Lyrics are checked on this device.</p>
+    <div id="tCheckFilters" class="chips" role="group" aria-label="Show songs missing"></div>
+    <div class="bar wrap">
+      <button id="tFixCovers">Fill cover and album</button><button id="tFixPop">Look up views</button>
+      <button id="tFixLoud">Measure loudness</button><button id="tFixLyrics">Find lyrics</button>
+      <label class="check"><input type="checkbox" id="tCheckAll"> Tick all shown</label>
+    </div>
   </div>
   <div id="tLowBox" class="hide">
     <p class="dim">Finds songs below the bitrate limit, or that sound converted from a low-quality copy. Ticked songs are downloaded again; the old file is kept in _replaced in the music folder and comes back if the download fails.</p>

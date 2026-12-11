@@ -66,4 +66,12 @@ const lists = listsFromFiles(stored, songsA);
 assert.deepEqual(lists, [{ id: "p1", name: "Drive", ids: ["a2", "a1"], missing: ["Gone.mp3"] }]);
 assert.deepEqual(listsToFiles(playlists.take(lists, "p1", "a2"), songsA), [{ id: "p1", name: "Drive", files: ["Kygo/One.mp3", "Gone.mp3"] }]);
 assert.deepEqual(listsFromFiles("x", songsA), []);
+{
+  const lib = [{ id: "a", title: "A", artist: "x", added: 1, views: 10, uploaded: "20200101", year: "2019" },
+               { id: "b", title: "B", artist: "x", added: 2, views: 5000, uploaded: "20240101", year: "2024" },
+               { id: "c", title: "C", artist: "x", added: 3 }];
+  assert.deepEqual(view(lib, { sort: "views" }).map((s) => s.id), ["b", "a", "c"]);
+  assert.deepEqual(view(lib, { sort: "uploaded" }).map((s) => s.id), ["b", "a", "c"]);
+  assert.deepEqual(view(lib, { sort: "year" }).map((s) => s.id), ["b", "a", "c"]);
+}
 console.log("library: all checks passed");

@@ -1,6 +1,6 @@
 // Run: node music/dev/test_find.mjs   (same samples as the desktop collector's tests)
 import assert from "node:assert/strict";
-import { catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
+import { topPlayed, topPlayedUrl, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
 
 const url = catalogueUrl(" kygo ", "artist", "NO", 500);
 assert.ok(url.includes("term=kygo") && url.includes("attribute=artistTerm") && url.includes("country=no") && url.includes("limit=200"));
@@ -26,4 +26,10 @@ assert.equal(stateLabel({ state: "downloading", pct: 41.6 }), "Downloading 42 %"
 assert.equal(stateLabel({ state: "failed", error: "HTTP 403" }), "Failed: HTTP 403");
 assert.equal(stateLabel({ state: "waiting" }), "Waiting for your PC");
 assert.ok(isActive({ state: "queued" }) && !isActive({ state: "done" }));
+{
+  const played = topPlayed({ feed: { results: [{ artistName: "Atif Aslam", name: "Song", releaseDate: "2025-05-01", url: "https://music.apple.com/pk/1",
+    artworkUrl100: "https://a/100x100bb.jpg", genres: [{ name: "Pop" }] }, { name: "no artist" }] } });
+  assert.deepEqual(played, [{ artist: "Atif Aslam", title: "Song", album: "", year: "2025", genre: "Pop", art: "https://a/200x200bb.jpg", preview: "", duration: 0, link: "https://music.apple.com/pk/1" }]);
+  assert.ok(topPlayedUrl("PK", 60).endsWith("/pk/music/most-played/100/songs.json"));
+}
 console.log("find: all checks passed");

@@ -104,7 +104,16 @@ export const quote = (s) => "'" + String(s).replace(/\\/g, "\\\\").replace(/'/g,
 
 // ---------------------------------------------------------------- network
 export class DriveError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, help = "") { super(message); this.status = status; this.help = help; }
+}
+
+/** Plain words, and a page that fixes it, for Drive's own error messages. */
+export function explainDriveError(message) {
+  const m = /has not been used in project (\d+) before or it is disabled/i.exec(message || "");
+  if (m) return { text: "The Google Drive API is switched off in your Google Cloud project. Open the link, press Enable, wait a minute and try again.",
+                  help: `https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=${m[1]}` };
+  if (/insufficient.*scope|insufficientPermissions/i.test(message || "")) return { text: "Drive access was not ticked when you signed in. Sign in again and tick it.", help: "" };
+  return { text: message, help: "" };
 }
 
 /** Calls to the Drive API with one access token. */
@@ -117,7 +126,8 @@ export class Drive {
     if (!r.ok) {
       let msg = r.status === 401 ? "signed out" : r.status === 403 ? "no permission" : r.status === 404 ? "not found" : "Drive answered " + r.status;
       try { const j = await r.json(); if (j.error && j.error.message && r.status !== 401) msg = j.error.message; } catch (e) { /* not JSON */ }
-      throw new DriveError(msg, r.status);
+      const plain = explainDriveError(msg);
+      throw new DriveError(plain.text, r.status, plain.help);
     }
     return r;
   }
@@ -142,7 +152,8 @@ export class Drive {
   /** Folders whose name contains text (newest first), for the folder chooser. */
   findFolders(text) {
     const name = (text || "").trim();
-    return this.list(`mimeType=${quote(FOLDER_TYPE)} and trashed=false` + (name ? ` and name contains ${quote(name)}` : ""), "id,name,modifiedTime");
+    return this.list(`mimeType=${quote(FOLDER_TYPE)} and trashed=false` + (name ? ` and name contains ${quote(name)}` : ""), "id,name,modifiedTime,parents")
+      .then((all) => all.filter((f) => !f.name.startsWith("_")));          // the player's own folders are never the music folder
   }
 
   /** The songs in the music folder and its subfolders, plus the player's own folder (or null). */

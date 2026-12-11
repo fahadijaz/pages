@@ -61,6 +61,10 @@ The lines button next to the time shows the song's lyrics from LRCLIB; timed lyr
 
 The page follows these rules: one skip link to the songs, tabs and dialogs work with the keyboard (arrows, Home, End, Esc), scrolling inside a list or dialog does not move the page behind it, buttons are at least 44 px on touch screens, notches and home bars are kept clear, a favourite is shown at once and put back if it could not be saved, and animations stop when the device asks for reduced motion.
 
+## Size, memory, popularity
+
+Settings → *Look* has Size (*Auto*, *Compact*, *Large* for car screens) and *Even out loudness*. The page keeps itself up to date with new songs, remembers its view and queue on each device, and can sort by views and upload date online (looked up by the PC).
+
 ## Limits
 
 - A browser that cannot open files (some car screens) cannot add songs yet; receiving songs from another device is the next step.

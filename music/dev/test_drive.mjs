@@ -1,6 +1,6 @@
 // Run: node music/dev/test_drive.mjs
 import assert from "node:assert/strict";
-import { pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup,
+import { explainDriveError, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup,
          folderPaths, songFiles, quote, Drive, SCOPE } from "../drive.js";
 
 assert.equal(pageAddress({ origin: "https://fahadijaz.github.io", pathname: "/pages/music/" }), "https://fahadijaz.github.io/pages/music/");
@@ -72,4 +72,7 @@ assert.equal(await d.put("P", "r.json", "{}"), "m1");
 assert.ok(calls.at(-1)[1].body.includes('"parents":["P"]'));
 assert.equal((await d.get("f1", "bytes=0-9")).status, 206);
 await assert.rejects(() => d.meta("f1"), /Nope/);
+const ex = explainDriveError("Google Drive API has not been used in project 790960144539 before or it is disabled. Enable it by visiting");
+assert.ok(ex.help.endsWith("project=790960144539") && ex.text.includes("switched off"));
+assert.equal(explainDriveError("other").text, "other");
 console.log("drive: all checks passed");
