@@ -33,6 +33,7 @@ const ICON = {
   tools: "M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z",
   lyrics: "M4 5h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm14-4v6.2A3 3 0 1019 18V11h3V9z",
   queue: "M3 5h14v2H3zm0 4h14v2H3zm0 4h9v2H3zm12 0l6 3.5-6 3.5z",
+  search: "M10 3a7 7 0 015.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z",
   find: "M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4L11 12.2zM4 18h16v3H4z",
 };
 /** Tabs (WAI-ARIA tabs pattern): aria-selected, one tab in the Tab order, arrow keys, Home and End move between tabs. */
@@ -912,7 +913,7 @@ window.addEventListener("drop", (e) => {
 // On the PC the requests go to the desktop app, which downloads them at once. Elsewhere they wait on this device.
 const find = { tab: "results", results: [], top: [], requests: [], country: "us", timer: 0, preview: new Audio(), previewing: "", canCollect: false,
                links: [], picked: new Set(), csv: null,
-               limit: 0, topLimit: 50, sort: "relevance", history: [], last: null, countryUse: {} };
+               limit: 0, topLimit: 50, topSource: "apple", sort: "relevance", history: [], last: null, countryUse: {} };
 const FIND_PAGE = { catalogue: 40, youtube: 25, top: 50 };            // results per page; "Show more" adds this many
 const FIND_MAX = { catalogue: 200, youtube: 50, top: 200 };            // the most each service gives
 const FIND_SORTS = { relevance: "Best match", title: "Title", artist: "Artist", newest: "Newest", longest: "Longest", shortest: "Shortest", views: "Most viewed" };
@@ -972,7 +973,7 @@ async function catalogue(kind) {
     return data;
   }
   if (source === desktop) {
-    const url = kind === "top" ? "api/top?country=" + find.country + "&limit=" + find.topLimit
+    const url = kind === "top" ? "api/top?country=" + find.country + "&limit=" + find.topLimit + (find.topSource === "youtube" ? "&source=youtube&name=" + encodeURIComponent(COUNTRIES[find.country]) : "")
       : "api/find?q=" + encodeURIComponent($("fQuery").value) + "&kind=" + $("fKind").value + "&country=" + find.country + "&limit=" + find.limit;
     const r = await fetch(url, { cache: "no-store" }), data = await r.json();
     if (!r.ok) throw new Error(data.error || "no answer");
@@ -1089,6 +1090,7 @@ function renderFind() {
   $("fBack").classList.toggle("hide", !find.history.length || find.tab !== "results");
   if (find.history.length) $("fBackTo").textContent = find.history[find.history.length - 1].q;
   $("fSort").value = find.sort;
+  $("fTopSource").classList.toggle("hide", find.tab !== "top"); renderTopSource();
   $("fSort").querySelector('option[value="views"]').hidden = $("fKind").value !== "youtube";
   showPreviewBar();
   for (const el of document.querySelectorAll(".pcOnly")) el.classList.toggle("hide", !find.canCollect);
@@ -1123,10 +1125,9 @@ function renderFind() {
       const more = document.createElement("button"); more.className = "showMore"; more.textContent = `Show more (up to ${Math.min(max, lim + page)})`;
       more.onclick = () => runFind(find.tab === "top" ? "top" : "search", { more: true }); box.append(more);
     }
-    if (find.tab === "top" && !list.length && find.topTried === find.country && find.canCollect) {
-      const yt = document.createElement("button"); yt.className = "showMore"; yt.textContent = `Search YouTube for top songs in ${COUNTRIES[find.country]}`;
-      yt.onclick = () => { $("fQuery").value = `top songs ${COUNTRIES[find.country]} ${new Date().getFullYear()}`; $("fKind").value = "youtube"; runFind("search"); };
-      box.append(yt);
+    if (find.tab === "top" && !list.length && find.topTried === find.country && find.canCollect && find.topSource !== "youtube") {
+      const yt = document.createElement("button"); yt.className = "showMore"; yt.textContent = `Try YouTube's chart for ${COUNTRIES[find.country]}`;
+      yt.onclick = () => setTopSource("youtube"); box.append(yt);
     }
   }
   box.scrollTop = keep;
@@ -1202,6 +1203,24 @@ function useCountry(code) {
   find.countryUse[code] = (find.countryUse[code] || 0) + 1; settings.set("countryUse", find.countryUse);
   renderCountryChips();
 }
+function renderTopSource() {
+  const opts = [["apple", "Apple Music"], ...(find.canCollect ? [["youtube", "YouTube"]] : [])];
+  if (!opts.some(([k]) => k === find.topSource)) find.topSource = "apple";
+  $("fTopSource").replaceChildren(...opts.map(([k, label]) => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", String(find.topSource === k));
+    b.onclick = () => setTopSource(k); return b;
+  }));
+}
+function setTopSource(k) {
+  find.topSource = k; settings.set("topSource", k); renderTopSource();
+  find.top = []; find.tab = "top"; runFind("top");
+}
+/** A country was picked: show its chart, or redo the search in it. Always loads by itself. */
+function countryChanged() {
+  find.top = [];
+  if (find.tab === "results" && $("fQuery").value.trim() && $("fKind").value !== "youtube") runFind("search");
+  else { find.tab = "top"; runFind("top"); }
+}
 function renderCountryChips() {
   const codes = Object.keys(COUNTRIES).sort((a, b) => (find.countryUse[b] || 0) - (find.countryUse[a] || 0)).filter((c) => find.countryUse[c] || c === find.country);
   if (!codes.includes(find.country)) codes.unshift(find.country);
@@ -1210,8 +1229,8 @@ function renderCountryChips() {
   $("fCountryChips").replaceChildren(...codes.slice(0, COUNTRY_CHIPS).map((c) => {
     const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-pressed", String(c === find.country));
     const img = new Image(); img.alt = ""; img.loading = "lazy"; img.src = `${FLAG_IMAGES}/${c}.png`; img.onerror = () => img.replaceWith(flag(c));    // Windows has no flag emoji
-    b.append(img, " " + COUNTRIES[c]);
-    b.onclick = () => { useCountry(c); find.top = []; if (find.tab === "top") runFind("top"); else if (find.tab === "results" && $("fQuery").value.trim()) runFind("search"); };
+    b.append(img); b.title = COUNTRIES[c]; b.setAttribute("aria-label", COUNTRIES[c]);
+    b.onclick = () => { useCountry(c); countryChanged(); };
     return b;
   }));
 }
@@ -1307,7 +1326,7 @@ $("fCsvRun").onclick = async () => {
     toast(`${j.added} song(s) from the CSV requested`); find.tab = "requests"; pollRequests();
   } catch (e) { toast("Could not start: " + e.message); $("fCsvRun").disabled = false; }
 };
-$("fCountry").onchange = () => { useCountry($("fCountry").value); find.top = []; if (find.tab === "top") runFind("top"); };
+$("fCountry").onchange = () => { useCountry($("fCountry").value); countryChanged(); };
 find.preview.addEventListener("ended", () => {
   const list = (find.sampleList || []).filter((s) => s.preview), i = list.findIndex((s) => s.preview === find.previewing);
   const next = i >= 0 ? list[i + 1] : null;
@@ -1385,8 +1404,8 @@ function showMode() {
     : source === drive ? ["☁ Drive", "The online version with your Google Drive music folder"]
     : ["🌐 This browser", "The online version with songs kept in this browser only"];
   const [icon, ...words] = label.split(" ");
-  $("modeChip").innerHTML = ""; const i = document.createElement("span"); i.textContent = icon; const w = document.createElement("span"); w.className = "words"; w.textContent = " " + words.join(" ");
-  $("modeChip").append(i, w); $("modeChip").title = tip + " (opens Settings)"; $("modeChip").setAttribute("aria-label", tip);
+  $("modeChip").innerHTML = svg("gear"); const i = document.createElement("span"); i.textContent = icon; const w = document.createElement("span"); w.className = "words"; w.textContent = " " + words.join(" ");
+  $("modeChip").append(i, w); $("modeChip").title = "Settings · " + tip; $("modeChip").setAttribute("aria-label", "Settings. " + tip);
   document.title = (source === desktop ? "Music · PC" : "Music");
 }
 $("modeChip").onclick = () => openSettings();
@@ -2080,9 +2099,13 @@ const kept = {
     if (this.busy) return;
     this.busy = true;
     let done = 0, failed = "";
-    while (this.queue.length) {
+    const total = this.queue.length;
+    this.stopped = false; $("kRun").classList.remove("hide");
+    while (this.queue.length && !this.stopped) {
       const song = this.queue.shift();
-      toast(`Saving on this device: ${song.title} (${this.queue.length} more)`);
+      $("kProg").max = total; $("kProg").value = total - this.queue.length - 1;
+      $("kNow").textContent = `Saving ${total - this.queue.length} of ${total}: ${song.title}`;
+      if (!$("setDialog").open) toast(`Saving on this device: ${song.title} (${this.queue.length} more)`);
       try {
         const t = await auth.token();
         if (!t) throw new Error("signed out of Google Drive");
@@ -2094,7 +2117,7 @@ const kept = {
         refresh(false);
       } catch (e) { failed = e.message; if (/signed out|quota|space/i.test(e.message)) this.queue = []; }
     }
-    this.busy = false;
+    this.busy = false; this.queue = []; $("kRun").classList.add("hide");
     toast(failed ? `${done} saved on this device · stopped: ${failed}` : `${done} song${done === 1 ? "" : "s"} saved on this device`);
     renderKept();
   },
@@ -2119,6 +2142,7 @@ $("pdKeep").onclick = () => {
   const pl = state.lists.find((p) => p.id === state.menuList); $("plDialog").close(); if (!pl) return;
   kept.keep(pl.ids.map((id) => state.byId.get(id)).filter(Boolean));
 };
+$("kStop").onclick = () => { kept.stopped = true; };
 $("kFavs").onclick = () => kept.keep(state.all.filter((s) => s.fav));
 $("kClear").onclick = async () => {
   if (!confirm("Remove every copy kept on this device? The songs stay in Google Drive.")) return;
@@ -2274,7 +2298,7 @@ async function showPcSettings() {
   $("pagesLink").href = "https://fahadijaz.github.io/pages/music/";
 }
 async function start() {
-  $("settings").innerHTML = svg("gear"); $("tools").innerHTML = svg("tools"); $("lyricsBtn").innerHTML = svg("lyrics"); $("queueBtn").insertAdjacentHTML("afterbegin", svg("queue"));
+  $("settings").innerHTML = svg("gear"); $("fGo").insertAdjacentHTML("afterbegin", svg("search")); $("tools").innerHTML = svg("tools"); $("lyricsBtn").innerHTML = svg("lyrics"); $("queueBtn").insertAdjacentHTML("afterbegin", svg("queue"));
   Object.assign(cloud, await settings.get("cloud", {}));
   driveToken = await settings.get("driveToken", null);
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
@@ -2327,6 +2351,7 @@ async function start() {
   find.country = await settings.get("country", COUNTRIES[region] ? region : "us");
   find.countryUse = await settings.get("countryUse", {});
   find.sort = await settings.get("findSort", "relevance");
+  find.topSource = await settings.get("topSource", "apple");
   $("fCountry").value = find.country; renderCountryChips(); $("find").insertAdjacentHTML("afterbegin", svg("find"));
   for (const [key, label] of Object.entries(SORTS)) $("sort").add(new Option(label, key));
   $("prev").innerHTML = svg("prev"); $("next").innerHTML = svg("next"); $("lists").innerHTML = svg("lists");

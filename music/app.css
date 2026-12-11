@@ -54,7 +54,7 @@ p { margin: 6px 0; }
 .dim { color: var(--dim); font-size: var(--fs-s); }
 .hide { display: none !important; }
 a { color: var(--accent); }
-.skip { position: absolute; left: 8px; top: -80px; z-index: 50; background: var(--accent); color: var(--accent-ink); padding: 10px 14px; border-radius: var(--r); font-weight: 700; }
+.skip { position: absolute; left: 50%; transform: translateX(-50%); top: -80px; z-index: 50; background: var(--accent); color: var(--accent-ink); padding: 10px 14px; border-radius: var(--r); font-weight: 700; }
 .skip:focus { top: max(8px, env(safe-area-inset-top)); }
 
 /* -------------------------------------------------------------- controls */
@@ -110,6 +110,8 @@ header > .bar:first-child h1 { margin-right: 6px; }
 .modeChip { min-height: var(--ctl-s); padding: 0 10px; border-radius: 999px; border: 1px solid var(--mode); color: var(--mode); background: transparent;
             font-size: var(--fs-s); font-weight: 700; flex: none; }
 .modeChip:hover { background: var(--accent-soft); }
+.modeChip svg { width: calc(var(--icon) - 4px); height: calc(var(--icon) - 4px); fill: currentColor; }
+#fGo svg { width: calc(var(--icon) - 2px); height: calc(var(--icon) - 2px); fill: currentColor; }
 .search { flex: 1; min-width: 0; margin: 0 6px; }
 .search input { width: 100%; border-radius: 999px; padding: 0 16px; background: var(--field); }
 .bar.sub { margin-top: 4px; gap: 6px; min-height: var(--ctl-s); }
@@ -288,6 +290,11 @@ code { font: 13px/1.4 ui-monospace, Consolas, monospace; background: var(--field
 .chips button { min-height: var(--ctl-s); padding: 0 10px; border-radius: 999px; font-size: var(--fs-s); background: transparent; }
 .chips button img { width: 18px; height: 13px; border-radius: 2px; object-fit: cover; }
 .chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chips.flags button { padding: 0 7px; min-width: var(--ctl-s); }
+.chips.flags button img { width: 24px; height: 17px; }
+.chips.flags button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.chips.seg { gap: 0; } .chips.seg button { border-radius: 0; } .chips.seg button:first-child { border-radius: 999px 0 0 999px; }
+.chips.seg button:last-child { border-radius: 0 999px 999px 0; } .chips.seg button:only-child { border-radius: 999px; }
 #fCountryBar select, label.sortBy select { min-height: var(--ctl-s); font-size: var(--fs-s); }
 label.sortBy { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: var(--fs-s); }
 #fPrev { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 8px; border-radius: var(--r); background: var(--accent-soft); }
@@ -330,5 +337,11 @@ body.dropping::after { content: "Drop songs to add them"; position: fixed; inset
   dialog, dialog.wide { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; max-height: 90dvh;
                         padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); border-bottom: 0; }
   label.sortBy { margin-left: 0; }
+  /* big windows use the whole screen on a phone; small menus stay as sheets from the bottom */
+  dialog.wide { height: 100dvh; max-height: 100dvh; border-radius: 0; padding-top: max(10px, env(safe-area-inset-top)); }
+  dialog h2 { font-size: var(--fs-l); }
+  #fGo .words { display: none; } #fGo { width: var(--ctl); padding: 0; }
+  #findDialog .bar .search { flex: 1 1 140px; min-width: 120px; }
+  #findDialog #fKind { flex: 0 1 auto; max-width: 36vw; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
