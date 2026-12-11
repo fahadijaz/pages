@@ -16,6 +16,7 @@
 <header>
   <div class="bar">
     <h1>Music</h1>
+    <button id="modeChip" class="modeChip" title="Where this player gets its songs (opens Settings)"></button>
     <div class="search">
       <input id="search" type="search" placeholder="Search title, artist, album" autocomplete="off" aria-label="Search">
     </div>
@@ -23,11 +24,12 @@
     <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
     <button id="settings" class="icon" aria-label="Settings: where your music is" title="Settings: where your music is"></button>
     <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
-    <button id="find" class="icon" aria-label="Find music" title="Find music"><span id="findBadge" class="badge hide"></span></button>
+    <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
     <button id="add" class="primary">Add songs</button>
   </div>
   <div class="bar sub">
     <span id="count">Loading…</span>
+    <button id="selectBtn" class="link" aria-pressed="false">Select</button>
     <span class="filters">
       <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
@@ -42,6 +44,7 @@
   </div>
 </header>
 
+<div id="filterHint" class="hide" role="status"><span id="fhText"></span> <button id="fhAll" class="primary">Show all matches</button></div>
 <main id="scroller" tabindex="-1" aria-label="Songs">
   <div id="rows"></div>
   <div id="empty" class="hide">
@@ -59,16 +62,21 @@
   <p class="dim lyrCredit">Lyrics from LRCLIB. Tap a line to jump there.</p>
 </section>
 
+<button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
+
 <footer id="player" class="idle">
   <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
   <div class="now">
     <img id="npCover" alt="" hidden>
-    <div class="npText">
+    <button id="npJump" class="npText" title="Show this song in the list (J)" aria-label="Show the playing song in the list">
       <div id="npTitle">Nothing playing</div>
       <div id="npArtist"></div>
-    </div>
+      <div id="npTimeS" class="dim"></div>
+    </button>
     <div id="npTime">0:00 / 0:00</div>
-    <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics"></button>
+    <button id="npFav" class="icon fav" aria-label="Add to favourites" aria-pressed="false" title="Favourite (F)"></button>
+    <button id="queueBtn" class="icon" aria-label="Up next" title="Up next (Q)"><span id="queueN" class="badge hide"></span></button>
+    <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
   </div>
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
@@ -76,8 +84,57 @@
     <button id="play" class="icon main" aria-label="Play" title="Play or pause"></button>
     <button id="next" class="icon" aria-label="Next" title="Next"></button>
     <button id="repeat" class="icon" aria-label="Repeat" title="Repeat"></button>
+    <span class="volume"><button id="mute" class="icon" aria-label="Mute" aria-pressed="false" title="Mute (M)"></button>
+      <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume"></span>
   </div>
 </footer>
+
+<div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
+  <b id="selN"></b>
+  <button id="selAll">All</button><button id="selNone">None</button>
+  <button id="selNext">Play next</button><button id="selQueue">Add to queue</button><button id="selList">Add to playlist</button>
+  <button id="selKeep" class="hide">Keep on this device</button>
+  <button id="selDone" class="primary">Done</button>
+</div>
+
+<dialog id="artistDialog" class="wide">
+  <div class="artistHead"><div id="arAvatar" class="cover big"></div>
+    <div><h2 id="arName"></h2><p id="arInfo" class="dim"></p></div></div>
+  <div class="bar wrap">
+    <button id="arPlay" class="primary">Play all</button><button id="arShuffle">Shuffle</button>
+    <button id="arQueue">Add to queue</button><button id="arShow">Show in library</button>
+  </div>
+  <div class="bar tabs" role="tablist" aria-label="Artist">
+    <button id="arTabMine" role="tab">In your library</button>
+    <button id="arTabMore" role="tab">More by this artist</button>
+  </div>
+  <p id="arStatus" class="status" role="status"></p>
+  <div id="arList" class="flist" tabindex="0" role="region" aria-label="Songs"></div>
+  <div class="actions"><button id="arClose">Close</button></div>
+</dialog>
+
+<dialog id="queueDialog">
+  <h2>Up next</h2>
+  <p id="quInfo" class="dim"></p>
+  <div id="quList" class="flist" tabindex="0" role="region" aria-label="Up next"></div>
+  <div class="actions"><button id="quClear" class="danger">Clear</button><button id="quClose">Close</button></div>
+</dialog>
+
+<dialog id="infoDialog">
+  <div class="artistHead"><img id="inArt" alt="" class="cover big"><div><h2 id="inTitle"></h2><p><button id="inArtist" class="link"></button></p></div></div>
+  <table class="keys"><tbody id="inFacts"></tbody></table>
+  <div class="copyrow"><code id="inLink"></code></div>
+  <div class="bar wrap"><a id="inOpen" class="btn" target="_blank" rel="noopener">Open in a new tab</a><button id="inCopy">Copy link</button>
+    <button id="inYt">Search on YouTube</button></div>
+  <div class="actions"><button id="inClose">Close</button></div>
+</dialog>
+
+<dialog id="keysDialog">
+  <h2>Keyboard shortcuts</h2>
+  <table class="keys"><tbody id="keysList"></tbody></table>
+  <p class="dim">Shortcuts pause while you type in a box. Media keys on keyboards and headphones work too.</p>
+  <div class="actions"><button id="keysClose">Close</button></div>
+</dialog>
 
 <dialog id="addDialog">
   <h2>Add songs</h2>
@@ -121,8 +178,10 @@
   <p id="sdInfo" class="dim"></p>
   <div class="choices column">
     <button id="sdNext" class="big">Play next</button>
+    <button id="sdQueue" class="big">Add to play queue</button>
     <button id="sdAddTo" class="big">Add to playlist</button>
-    <button id="sdArtist" class="big">More by this artist</button>
+    <button id="sdArtist" class="big">This artist</button>
+    <button id="sdReveal" class="big hide">Show in folder</button>
     <button id="sdLang" class="big">Change language</button>
     <button id="sdEdit" class="big hide">Edit name and tags</button>
     <button id="sdTake" class="big hide">Remove from this playlist</button>
@@ -170,9 +229,16 @@
       <input id="pcFolderIn" type="text" autocomplete="off" placeholder="Paste a folder path, e.g. G:\My Drive\Music">
       <button id="pcFolderSet">Use it</button></label>
     <p id="pcStatus" class="status" role="status"></p>
-    <p class="dim">For the same library on your phone or in the car, the folder must be inside Google Drive (step 1 below).
-       Then open <a id="pagesLink" target="_blank" rel="noopener">the online player</a> on this PC and connect Google Drive there (steps 2 to 6).
-       Keep this window's program (webserver.py) running: it downloads what other devices ask for and keeps their library list up to date.</p>
+    <h3>Your phone and car</h3>
+    <ol class="setupPhone">
+      <li>Make sure the folder above is inside <b>Google Drive → My Drive</b> (step 1 below explains how).</li>
+      <li>On this PC open <a id="pagesLink" target="_blank" rel="noopener">the online player</a>, press the gear, choose <b>Google Drive</b> and do steps 2 to 5 there. Sign in with the Google account that owns the music folder.</li>
+      <li>Step 6 there shows a code. Scan it with your phone's camera (or send yourself the link) and open it in the phone's browser.</li>
+      <li>On the phone press <b>Sign in</b> and pick the <b>same Google account</b>. Then add the page to the home screen (browser menu → <b>Add to home screen</b>) so it opens like an app.</li>
+      <li>In the car, open the link the same way (type the short address, or open it from a message), then sign in.</li>
+    </ol>
+    <p class="dim">Keep this program (webserver.py) running on the PC: it downloads what the phone or car asks for and keeps their song list up to date.</p>
+    <p class="dim"><b>“Access blocked … only available for testers” (Error 403: access_denied)</b> means the Google account you picked is not on your test-user list. Either sign in with the account that owns the music folder, or add the other account in <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience → Test users</a> and share the music folder with it.</p>
   </div>
 
   <div id="setModes" class="choices">
@@ -197,7 +263,7 @@
           <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">New project</a> in Google Cloud. Name it <b>Music player</b> and press <b>Create</b>. Check that it is the project shown at the top of the page.</li>
           <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> and press <b>Enable</b>.</li>
           <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> and press <b>Get started</b>. App name: <b>Music player</b>; support email: yours. Audience: <b>External</b>. Contact email: yours. Agree, then <b>Create</b>.</li>
-          <li>Open <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>. Under <b>Test users</b> press <b>Add users</b>, enter your own Gmail address and save. Leave the app in <b>Testing</b>: only the people on this list can sign in.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>. Under <b>Test users</b> press <b>Add users</b>, enter the Gmail address that owns your music folder and save. Leave the app in <b>Testing</b>: only the accounts on this list can sign in, on any device. If you will use another Google account on the phone or in the car, add that address too, and share the music folder with it in Drive.</li>
           <li>Open <a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">Create client</a>. Application type: <b>Web application</b>; name: <b>Music player</b>.
             <div class="copyrow">Under <b>Authorized JavaScript origins</b> press <b>Add URI</b> and paste: <code id="cOrigin"></code> <button class="copy" data-copy="cOrigin">Copy</button></div>
             <div class="copyrow">Under <b>Authorized redirect URIs</b> press <b>Add URI</b> and paste: <code id="cRedirect"></code> <button class="copy" data-copy="cRedirect">Copy</button></div>
@@ -214,6 +280,7 @@
           <li>Google first says <b>Google hasn't verified this app</b>: the app is your own and still in testing. Press <b>Continue</b> (sometimes under <b>Advanced</b>).</li>
           <li>Tick the box for <b>Google Drive</b> access. The player needs it to read the songs your PC uploads and to leave your song requests in the music folder. It never deletes anything.</li>
           <li>Sign-in lasts about an hour; after that the page signs you in again by itself, which takes a moment.</li>
+          <li><b>“Access blocked … only available for testers”</b> (Error 403: access_denied): the account you picked is not a test user. Go back, pick the account that owns the music folder, or add this one in step 2's <b>Test users</b>.</li>
         </ul></details></li>
       <li><details id="st5"><summary>Choose the music folder</summary>
         <label class="line"><input id="dFolderQ" type="text" autocomplete="off" placeholder="Folder name, e.g. Music"><button id="dFolderFind">Find</button></label>
@@ -221,7 +288,12 @@
         <label class="line">or paste its Drive link <input id="dFolderLink" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/…"><button id="dFolderUse">Use it</button></label>
       </details></li>
       <li><details id="st6"><summary>Your phone, tablet or car</summary>
-        <p>Scan this code with the other device (or open the link there), then press <b>Sign in</b> on it. The link holds your sign-in ID and folder, not your password.</p>
+        <ol>
+          <li>Scan this code with the phone's camera, or copy the link and open it on the phone or in the car.</li>
+          <li>Press <b>Sign in</b> there and pick the same Google account as here (<b id="dEmailHint">the one that owns the music folder</b>).</li>
+          <li>Optional: browser menu → <b>Add to home screen</b>, so it opens like an app.</li>
+        </ol>
+        <p class="dim">The link holds your sign-in ID, folder and account name, not your password. Error 403 access_denied on the other device: see step 4.</p>
         <div id="dQrWrap"><canvas id="dQr" width="10" height="10"></canvas></div>
         <div class="copyrow"><code id="dLink"></code> <button class="copy" data-copy="dLink">Copy link</button></div>
       </details></li>
@@ -293,8 +365,9 @@
 </dialog>
 
 <dialog id="findDialog" class="wide">
-  <h2>Find music</h2>
+  <h2>Get new music</h2>
   <div class="bar">
+    <button id="fBack" class="hide" aria-label="Back to the previous search" title="Back to the previous search">← <span id="fBackTo"></span></button>
     <div class="search"><input id="fQuery" type="search" placeholder="Song, artist or album" autocomplete="off" aria-label="Find music"></div>
     <select id="fKind" aria-label="Search in"></select>
     <button id="fGo" class="primary">Search</button>
@@ -306,7 +379,16 @@
     <button id="fTabCsv" role="tab" class="pcOnly hide">Shazam CSV</button>
     <button id="fTabReq" role="tab">Requests <span id="fReqN"></span></button>
   </div>
-  <div class="bar"><select id="fCountry" aria-label="Country for top songs"></select></div>
+  <div id="fCountryBar" class="bar wrap"><span id="fCountryChips" class="chips" role="group" aria-label="Country"></span>
+    <select id="fCountry" aria-label="More countries"></select>
+    <label class="sortBy">Sort <select id="fSort" aria-label="Sort the results"></select></label></div>
+  <div id="fPrev" class="hide" role="group" aria-label="Sample player">
+    <button id="fPrevPlay" class="icon" aria-label="Pause the sample"></button>
+    <div class="text"><b id="fPrevTitle"></b>
+      <input id="fPrevSeek" type="range" min="0" max="1000" value="0" aria-label="Position in the sample"></div>
+    <span id="fPrevTime" class="dim">0:00</span>
+    <button id="fPrevStop" class="icon" aria-label="Stop the sample">✕</button>
+  </div>
   <div id="fLinksBox" class="hide">
     <textarea id="fLinks" rows="4" placeholder="Paste links or song names, one per line: YouTube videos, playlists and albums, SoundCloud, Bandcamp, Spotify or Apple Music links, or Artist - Title"></textarea>
     <div class="bar"><button id="fLinksGo" class="primary">Find tracks</button><button id="fLinksGet" class="hide">Get selected</button>

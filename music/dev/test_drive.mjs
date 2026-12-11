@@ -10,7 +10,7 @@ assert.equal(u.searchParams.get("scope"), SCOPE);
 assert.equal(u.searchParams.get("redirect_uri"), "https://h/p/");
 assert.equal(u.searchParams.get("prompt"), "none");
 assert.equal(u.searchParams.get("login_hint"), "me@x.com");
-assert.ok(!new URL(authUrl("c", "r", "s")).searchParams.has("prompt"));
+assert.equal(new URL(authUrl("c", "r", "s")).searchParams.get("prompt"), "select_account");
 
 assert.deepEqual(parseAnswer("#state=s1&access_token=abc&token_type=Bearer&expires_in=3599&scope=" + encodeURIComponent(SCOPE), 1000),
   { token: "abc", expires: 1000 + 3599000, state: "s1", full: true });
@@ -30,9 +30,10 @@ assert.equal(folderIdFrom(`https://drive.google.com/open?id=${ID}`), ID);
 assert.equal(folderIdFrom(` ${ID} `), ID);
 assert.equal(folderIdFrom("My Music"), "");
 
-const code = encodeSetup({ clientId: "123-abc.apps.googleusercontent.com", folderId: ID, folderName: "Musikk Ø" });
+const code = encodeSetup({ clientId: "123-abc.apps.googleusercontent.com", folderId: ID, folderName: "Musikk Ø", email: "me@gmail.com" });
 assert.ok(/^[\w-]+$/.test(code));
-assert.deepEqual(decodeSetup(code), { clientId: "123-abc.apps.googleusercontent.com", folderId: ID, folderName: "Musikk Ø" });
+assert.deepEqual(decodeSetup(code), { clientId: "123-abc.apps.googleusercontent.com", folderId: ID, folderName: "Musikk Ø", email: "me@gmail.com" });
+assert.equal(decodeSetup(encodeSetup({ clientId: "123-abc.apps.googleusercontent.com", email: "not an address" })).email, "");
 assert.equal(decodeSetup("not base64!"), null);
 assert.equal(decodeSetup(encodeSetup({ clientId: "nope" })), null);
 

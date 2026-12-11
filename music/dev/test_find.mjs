@@ -8,18 +8,18 @@ assert.ok(!catalogueUrl("x").includes("attribute"));
 assert.equal(topUrl("N-O!", 10), "https://itunes.apple.com/no/rss/topsongs/limit=10/json");
 assert.deepEqual(catalogueSongs({ results: [
   { wrapperType: "track", artistName: "Kygo", trackName: "Firestone", collectionName: "Cloud Nine", releaseDate: "2014-12-01T08:00:00Z",
-    primaryGenreName: "Dance", artworkUrl100: "https://x/100x100bb.jpg", previewUrl: "https://p.m4a", trackTimeMillis: 271000 },
+    primaryGenreName: "Dance", artworkUrl100: "https://x/100x100bb.jpg", previewUrl: "https://p.m4a", trackTimeMillis: 271000, trackViewUrl: "https://music.apple.com/x", country: "NOR" },
   { wrapperType: "track", artistName: "KYGO", trackName: "Firestone (Official Video)" },
   { wrapperType: "collection", artistName: "Kygo", collectionName: "Album" }, { artistName: "", trackName: "No artist" }, "junk"] }),
-  [{ artist: "Kygo", title: "Firestone", album: "Cloud Nine", year: "2014", genre: "Dance", art: "https://x/200x200bb.jpg", preview: "https://p.m4a", duration: 271 }]);
+  [{ artist: "Kygo", title: "Firestone", album: "Cloud Nine", year: "2014", genre: "Dance", art: "https://x/200x200bb.jpg", preview: "https://p.m4a", duration: 271, link: "https://music.apple.com/x", country: "NOR" }]);
 assert.deepEqual(catalogueSongs(null), []);
 assert.deepEqual(catalogueSongs({ results: "x" }), []);
 assert.deepEqual(topSongs({ feed: { entry: [
-  { "im:name": { label: "Song" }, "im:artist": { label: "Singer" }, "im:image": [{ label: "s.png" }, { label: "big.png" }],
+  { "im:name": { label: "Song" }, "im:artist": { label: "Singer" }, id: { label: "https://music.apple.com/song" }, "im:image": [{ label: "s.png" }, { label: "big.png" }],
     "im:collection": { "im:name": { label: "Album" } }, category: { attributes: { label: "Pop" } }, "im:releaseDate": { label: "2026-11-01T00:00:00-07:00" },
     link: [{ attributes: { rel: "alternate", type: "text/html", href: "https://page" } }, { attributes: { rel: "enclosure", type: "audio/x-m4a", href: "https://prev.m4a" } }] },
   { "im:name": { label: "" } }, "junk"] } }),
-  [{ artist: "Singer", title: "Song", album: "Album", year: "2026", genre: "Pop", art: "big.png", preview: "https://prev.m4a", duration: 0 }]);
+  [{ artist: "Singer", title: "Song", album: "Album", year: "2026", genre: "Pop", art: "big.png", preview: "https://prev.m4a", duration: 0, link: "https://music.apple.com/song" }]);
 assert.equal(topSongs({ feed: { entry: { "im:name": { label: "One" }, "im:artist": { label: "A" } } } })[0].title, "One");
 assert.deepEqual(topSongs({}), []);
 assert.equal(stateLabel({ state: "downloading", pct: 41.6 }), "Downloading 42 %");

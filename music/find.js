@@ -19,7 +19,7 @@ export function catalogueUrl(term, kind = "all", country = "", limit = 40) {
 }
 export const topUrl = (country = "us", limit = 50) => `https://itunes.apple.com/${(country || "us").toLowerCase().replace(/[^a-z]/g, "").slice(0, 2) || "us"}/rss/topsongs/limit=${limit}/json`;
 
-/** Songs from a catalogue search answer: {artist, title, album, year, genre, art, preview, duration}. Repeats are dropped. */
+/** Songs from a catalogue search answer: {artist, title, album, year, genre, art, preview, duration, link (its page), country}. Repeats are dropped. */
 export function catalogueSongs(payload) {
   const out = [], seen = new Set();
   const results = payload && Array.isArray(payload.results) ? payload.results : [];
@@ -31,7 +31,7 @@ export function catalogueSongs(payload) {
     seen.add(key);
     out.push({ artist, title, album: String(r.collectionName || ""), year: String(r.releaseDate || "").slice(0, 4), genre: String(r.primaryGenreName || ""),
                art: String(r.artworkUrl100 || "").replace(/\/\d+x\d+bb\./, "/200x200bb."), preview: String(r.previewUrl || ""),
-               duration: Math.round((r.trackTimeMillis || 0) / 1000) });
+               duration: Math.round((r.trackTimeMillis || 0) / 1000), link: String(r.trackViewUrl || ""), country: String(r.country || "") });
   }
   return out;
 }
@@ -51,7 +51,8 @@ export function topSongs(payload) {
     const audio = links.find((l) => l && l.attributes && String(l.attributes.type || "").startsWith("audio"));
     out.push({ artist, title, album: label(e, "im:collection", "im:name"), year: label(e, "im:releaseDate").slice(0, 4),
                genre: String(e.category && e.category.attributes && e.category.attributes.label || ""),
-               art: images.length ? label(images[images.length - 1]) : "", preview: audio ? audio.attributes.href || "" : "", duration: 0 });
+               art: images.length ? label(images[images.length - 1]) : "", preview: audio ? audio.attributes.href || "" : "", duration: 0,
+               link: label(e, "id").startsWith("http") ? label(e, "id") : "" });
   }
   return out;
 }

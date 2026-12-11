@@ -22,7 +22,7 @@ export function authUrl(clientId, redirectUri, state, { hint = "", silent = fals
   const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "token", scope: SCOPE,
                                   include_granted_scopes: "true", state });
   if (hint) q.set("login_hint", hint);
-  if (silent) q.set("prompt", "none");
+  q.set("prompt", silent ? "none" : "select_account");      // the account picker always shows, so the right Google account is chosen
   return AUTH + "?" + q;
 }
 
@@ -51,7 +51,7 @@ export function folderIdFrom(text) {
 
 /** Setup shared with another device: client ID and folder, as text for a link. */
 export function encodeSetup(o) {
-  const json = JSON.stringify({ c: o.clientId || "", f: o.folderId || "", n: o.folderName || "" });
+  const json = JSON.stringify({ c: o.clientId || "", f: o.folderId || "", n: o.folderName || "", e: o.email || "" });
   return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 export function decodeSetup(text) {
@@ -60,7 +60,8 @@ export function decodeSetup(text) {
     while (s.length % 4) s += "=";
     const o = JSON.parse(decodeURIComponent(escape(atob(s))));
     if (!looksLikeClientId(o.c)) return null;
-    return { clientId: o.c, folderId: folderIdFrom(o.f), folderName: String(o.n || "").slice(0, 200) };
+    const email = /^[^\s@]+@[^\s@]+$/.test(o.e || "") ? o.e : "";
+    return { clientId: o.c, folderId: folderIdFrom(o.f), folderName: String(o.n || "").slice(0, 200), email };
   } catch (e) { return null; }
 }
 
