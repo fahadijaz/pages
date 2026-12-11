@@ -114,6 +114,7 @@
     <button id="sdArtist" class="big">More by this artist</button>
     <button id="sdLang" class="big">Change language</button>
     <button id="sdTake" class="big hide">Remove from this playlist</button>
+    <button id="sdKeep" class="big hide">Keep on this device</button>
     <button id="sdRemove" class="big danger">Remove from this browser</button>
   </div>
   <div class="actions"><button id="sdClose">Close</button></div>
@@ -196,6 +197,11 @@
         <div class="copyrow"><code id="dLink"></code> <button class="copy" data-copy="dLink">Copy link</button></div>
       </details></li>
     </ol>
+    <div id="kBox" class="hide">
+      <h3>On this device</h3>
+      <p id="kInfo" class="dim"></p>
+      <div class="bar"><button id="kFavs">Keep all favourites</button><button id="kClear" class="danger">Remove all copies</button></div>
+    </div>
     <div class="actions"><button id="dOff" class="danger">Disconnect Google Drive on this device</button></div>
   </div>
   <div class="actions"><button id="setClose">Close</button></div>
@@ -212,7 +218,19 @@
     <button id="fTabResults" aria-pressed="true">Results</button>
     <button id="fTabTop" aria-pressed="false">Top songs</button>
     <select id="fCountry" aria-label="Country for top songs"></select>
+    <button id="fTabLinks" aria-pressed="false" class="pcOnly hide">Links</button>
+    <button id="fTabCsv" aria-pressed="false" class="pcOnly hide">Shazam CSV</button>
     <button id="fTabReq" aria-pressed="false">Requests <span id="fReqN"></span></button>
+  </div>
+  <div id="fLinksBox" class="hide">
+    <textarea id="fLinks" rows="4" placeholder="Paste links or song names, one per line: YouTube videos, playlists and albums, SoundCloud, Bandcamp, Spotify or Apple Music links, or Artist - Title"></textarea>
+    <div class="bar"><button id="fLinksGo" class="primary">Find tracks</button><button id="fLinksGet" class="hide">Get selected</button>
+      <button id="fLinksAll" class="hide">Select all</button></div>
+  </div>
+  <div id="fCsvBox" class="hide">
+    <p class="path">CSV: <b id="fCsvPath"></b></p>
+    <label class="line">Use another CSV <input id="fCsvIn" type="text" autocomplete="off" placeholder="Paste the path of the CSV file on this PC"><button id="fCsvSet">Use it</button></label>
+    <div class="bar"><button id="fCsvRun" class="primary">Get missing songs</button></div>
   </div>
   <p id="fStatus" class="status" role="status"></p>
   <div id="fList" class="flist"></div>
@@ -245,6 +263,7 @@
   <label class="line">Name <input id="pdName" type="text" autocomplete="off"><button id="pdRename">Rename</button></label>
   <div class="choices column">
     <button id="pdExport" class="big">Save as M3U file</button>
+    <button id="pdKeep" class="big hide">Keep these songs on this device</button>
     <button id="pdDelete" class="big danger">Delete this playlist</button>
   </div>
   <p class="dim">Deleting a playlist keeps its songs in the library.</p>

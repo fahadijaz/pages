@@ -43,12 +43,13 @@ Then every device plays the same songs straight from Drive (a service worker add
 - playlists live in `_player/playlists.json`, shared by all devices and the PC;
 - *Get* in Find music leaves a request there; the PC downloads it while its web player server runs and reports progress in `_player/requests_status.json`;
 - *Add songs* uploads to the music folder, named the way the PC names its songs.
+- *Keep on this device* (song or playlist menu, or *Keep all favourites* in Settings) copies songs into this browser's storage. They play from there without internet or mobile data; when Drive cannot be reached the page shows the last listing cut to those songs. Settings shows the space used and can remove all copies (disconnecting Drive removes them too).
 
 Sign-in lasts about an hour; the page then signs in again by itself (a short trip to Google and back).
 
 ## On a PC with the desktop app
 
-The ShazamDownloader repository serves this same page from the PC (`python webserver.py`, a copy in `web/player/`). The page then notices the PC (it answers `api/info`) and shows the PC's music folder instead of the browser's own library, sharing favourites, play counts and languages with the desktop app. Keep the two copies the same.
+The ShazamDownloader repository serves this same page from the PC (`python webserver.py`, a copy in `web/player/`). The page then notices the PC (it answers `api/info`) and shows the PC's music folder instead of the browser's own library, sharing favourites, play counts and languages with the desktop app. On the PC, Find music also has **Links** (paste playlists, albums or song links and tick the tracks to get) and **Shazam CSV** (get the songs the CSV still lacks; the CSV's status column is filled in as they finish). Keep the two copies the same.
 
 ## Limits
 

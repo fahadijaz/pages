@@ -188,9 +188,21 @@ const drive = {
       return s;
     });
     if (overlayChanged) settings.set("driveOverlay", this.overlay);
+    settings.set("driveListing", { folderId: cloud.folderId, songs: out });   // shown when the device is offline
     return out;
   },
+  /** The last listing, cut to the songs kept on this device (for use offline or signed out). */
+  async offlineList() {
+    const last = await settings.get("driveListing", null);
+    if (!last || last.folderId !== cloud.folderId) return [];
+    return last.songs.filter((s) => kept.has(s.id));
+  },
   async audioUrl(song) {
+    if (kept.has(song.id)) {                  // a copy on this device: no data used, works offline
+      const blob = await audioStore.get("d:" + song.id);
+      if (blob) return { url: URL.createObjectURL(blob), owned: true };
+      kept.forget(song.id);
+    }
     const t = await auth.token();
     if (!t) return null;
     if (navigator.serviceWorker && navigator.serviceWorker.controller) {     // streams with seeking; the token stays on this device
@@ -390,6 +402,10 @@ function rowFor(song, i) {
     const chip = document.createElement("span"); chip.className = "chip" + (n ? " second" : ""); chip.textContent = lang; chip.style.color = colorFor(lang);
     return chip;
   });
+  if (source === drive && kept.has(song.id)) {
+    const k = document.createElement("span"); k.className = "chip kept"; k.textContent = "⤓"; k.title = "Kept on this device";
+    k.setAttribute("aria-label", "Kept on this device"); chips.push(k);
+  }
   const dur = document.createElement("div"); dur.className = "dur"; dur.textContent = song.duration ? clock(song.duration) : "";
   const fav = document.createElement("button");
   fav.className = "icon fav"; fav.dataset.act = "fav"; fav.setAttribute("aria-pressed", String(!!song.fav));
@@ -461,6 +477,7 @@ $("plCreate").onclick = async () => {
 function openPlaylistMenu(pl) {
   state.menuList = pl.id;
   $("pdTitle").textContent = pl.name; $("pdName").value = pl.name;
+  $("pdKeep").classList.toggle("hide", source !== drive);
   $("plDialog").showModal();
 }
 $("pdClose").onclick = () => $("plDialog").close();
@@ -511,6 +528,8 @@ function openSongMenu(song) {
   $("sdArtist").classList.toggle("hide", !song.artist || state.artist === song.artist);
   $("sdTake").classList.toggle("hide", !currentList());
   $("sdRemove").classList.toggle("hide", source !== local);
+  $("sdKeep").classList.toggle("hide", source !== drive);
+  $("sdKeep").textContent = kept.has(song.id) ? "Remove the copy on this device" : "Keep on this device";
   $("songDialog").showModal();
 }
 $("sdClose").onclick = () => $("songDialog").close();
@@ -786,7 +805,8 @@ window.addEventListener("drop", (e) => {
 
 // ---------- find music: catalogue search, top songs, requests ----------
 // On the PC the requests go to the desktop app, which downloads them at once. Elsewhere they wait on this device.
-const find = { tab: "results", results: [], top: [], requests: [], country: "us", timer: 0, preview: new Audio(), previewing: "", canCollect: false };
+const find = { tab: "results", results: [], top: [], requests: [], country: "us", timer: 0, preview: new Audio(), previewing: "", canCollect: false,
+               links: [], picked: new Set(), csv: null };
 const requestsApi = {
   async list() {
     if (source === desktop) { const r = await fetch("api/requests", { cache: "no-store" }); return r.ok ? r.json() : []; }
@@ -892,14 +912,55 @@ function requestRow(r) {
   if (!["searching", "downloading", "tagging"].includes(r.state)) button("Remove", "remove");
   return row;
 }
+function linkRow(t, i) {
+  const row = document.createElement("label"); row.className = "frow";
+  const box = document.createElement("input"); box.type = "checkbox"; box.checked = find.picked.has(i);
+  box.onchange = () => { if (box.checked) find.picked.add(i); else find.picked.delete(i); renderLinkButtons(); };
+  const text = document.createElement("div"); text.className = "text";
+  const title = document.createElement("div"); title.className = "title"; title.textContent = t.title;
+  const sub = document.createElement("div"); sub.className = "artist";
+  sub.textContent = [t.artist || "Unknown artist", t.source, t.duration ? clock(t.duration) : ""].filter(Boolean).join(" · ");
+  const st = document.createElement("div"); st.className = "state";
+  if (inLibrary(t)) { st.textContent = "In your library"; st.classList.add("ok"); }
+  text.append(title, sub, st);
+  row.append(box, text);
+  return row;
+}
+function renderLinkButtons() {
+  const n = find.picked.size;
+  $("fLinksGet").classList.toggle("hide", !find.links.length); $("fLinksAll").classList.toggle("hide", !find.links.length);
+  $("fLinksGet").textContent = `Get ${n} selected`; $("fLinksGet").disabled = !n; $("fLinksGet").className = n ? "primary" : "";
+  $("fLinksAll").textContent = n === find.links.length ? "Select none" : "Select all";
+}
+function csvRow(r) {
+  const row = document.createElement("div"); row.className = "frow";
+  const text = document.createElement("div"); text.className = "text";
+  const title = document.createElement("div"); title.className = "title"; title.textContent = r.title;
+  const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = r.artist + "  ·  row " + r.csv_row;
+  text.append(title, sub); row.append(text);
+  return row;
+}
 function renderFind() {
-  for (const [id, tab] of [["fTabResults", "results"], ["fTabTop", "top"], ["fTabReq", "requests"]]) $(id).setAttribute("aria-pressed", String(find.tab === tab));
-  $("fCountry").classList.toggle("hide", find.tab === "requests");
+  for (const [id, tab] of [["fTabResults", "results"], ["fTabTop", "top"], ["fTabLinks", "links"], ["fTabCsv", "csv"], ["fTabReq", "requests"]]) $(id).setAttribute("aria-pressed", String(find.tab === tab));
+  $("fCountry").classList.toggle("hide", find.tab !== "top" && find.tab !== "results");
+  for (const el of document.querySelectorAll(".pcOnly")) el.classList.toggle("hide", !find.canCollect);
+  $("fLinksBox").classList.toggle("hide", find.tab !== "links"); $("fCsvBox").classList.toggle("hide", find.tab !== "csv");
+  $("fQuery").closest(".bar").classList.toggle("hide", find.tab === "links" || find.tab === "csv");
   const active = find.requests.filter(isActive).length;
   $("fReqN").textContent = find.requests.length ? `(${active || find.requests.length})` : "";
   $("findBadge").textContent = active || ""; $("findBadge").classList.toggle("hide", !active);
   const box = $("fList"); const keep = box.scrollTop;
-  if (find.tab === "requests") {
+  if (find.tab === "links") {
+    box.replaceChildren(...find.links.map(linkRow)); renderLinkButtons();
+  } else if (find.tab === "csv") {
+    const c = find.csv;
+    box.replaceChildren(...((c && c.pending) || []).map(csvRow));
+    $("fCsvPath").textContent = c ? c.path || "none chosen" : "…";
+    $("fCsvRun").disabled = !(c && c.todo);
+    $("fCsvRun").textContent = c && c.todo ? `Get ${c.todo} missing song${c.todo === 1 ? "" : "s"}` : "Nothing to get";
+    if (c) $("fStatus").textContent = c.error ? "Could not read the CSV: " + c.error : !c.exists ? "Choose your Shazam CSV: paste its path on this PC."
+      : `${c.songs} songs in the CSV · ${Object.entries(c.by_status || {}).map(([k, v]) => `${v} ${k}`).join(" · ")}. Downloaded songs are marked in the CSV as they finish.`;
+  } else if (find.tab === "requests") {
     box.replaceChildren(...[...find.requests].reverse().map(requestRow));
     $("fStatus").textContent = find.requests.length
       ? (find.canCollect ? "" : source === drive ? "Sent to your PC through Google Drive. The PC downloads them while its web player (webserver.py) is running."
@@ -951,6 +1012,51 @@ $("fKind").onchange = () => { if ($("fQuery").value.trim()) runFind("search"); }
 $("fTabResults").onclick = () => { find.tab = "results"; $("fStatus").textContent = ""; renderFind(); };
 $("fTabTop").onclick = () => { if (find.top.length) { find.tab = "top"; $("fStatus").textContent = ""; renderFind(); } else runFind("top"); };
 $("fTabReq").onclick = () => { find.tab = "requests"; pollRequests(); };
+$("fTabLinks").onclick = () => { find.tab = "links"; $("fStatus").textContent = find.links.length ? "" : "Playlists and albums list all their tracks; you choose which to get."; renderFind(); $("fLinks").focus(); };
+$("fLinksGo").onclick = async () => {
+  const text = $("fLinks").value.trim(); if (!text) { $("fLinks").focus(); return; }
+  $("fStatus").textContent = "Reading the links… (playlists can take a little while)"; $("fLinksGo").disabled = true;
+  try {
+    const r = await fetch("api/links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const found = await r.json();
+    if (!r.ok) throw new Error(found.error || r.status);
+    const errors = found.filter((x) => x.error);
+    find.links = found.filter((x) => !x.error);
+    find.picked = new Set(find.links.map((t, i) => i).filter((i) => !inLibrary(find.links[i])));
+    $("fStatus").textContent = `${find.links.length} track(s) found` + (errors.length ? ` · ${errors.length} link(s) failed: ${errors.map((e) => e.error).join("; ")}` : "") +
+                               (find.links.length ? ". Songs you already have are not ticked." : "");
+  } catch (e) { $("fStatus").textContent = "Could not read the links: " + e.message; }
+  $("fLinksGo").disabled = false; renderFind();
+};
+$("fLinksAll").onclick = () => { find.picked = find.picked.size === find.links.length ? new Set() : new Set(find.links.map((t, i) => i)); renderFind(); };
+$("fLinksGet").onclick = async () => {
+  const items = [...find.picked].sort((a, b) => a - b).map((i) => find.links[i]).map((t) => ({ artist: t.artist, title: t.title, url: t.url, again: inLibrary(t) }));
+  if (!items.length) return;
+  try {
+    const r = await fetch("api/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items }) });
+    const added = await r.json();
+    toast(`${added.length} song(s) requested`); find.links = []; find.picked = new Set(); $("fLinks").value = ""; find.tab = "requests"; pollRequests();
+  } catch (e) { toast("Could not request them: " + e.message); }
+};
+async function loadCsv() {
+  try { find.csv = await (await fetch("api/csv", { cache: "no-store" })).json(); } catch (e) { find.csv = { error: e.message }; }
+  renderFind();
+}
+$("fTabCsv").onclick = () => { find.tab = "csv"; find.csv = null; $("fStatus").textContent = "Reading the CSV…"; renderFind(); loadCsv(); };
+$("fCsvSet").onclick = async () => {
+  const path = $("fCsvIn").value.trim(); if (!path) return;
+  const r = await fetch("api/csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $("fStatus").textContent = j.error || "Not changed"; return; }
+  $("fCsvIn").value = ""; loadCsv();
+};
+$("fCsvRun").onclick = async () => {
+  $("fCsvRun").disabled = true;
+  try {
+    const j = await (await fetch("api/csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+    toast(`${j.added} song(s) from the CSV requested`); find.tab = "requests"; pollRequests();
+  } catch (e) { toast("Could not start: " + e.message); $("fCsvRun").disabled = false; }
+};
 $("fCountry").onchange = () => { find.country = $("fCountry").value; settings.set("country", find.country); find.top = []; if (find.tab === "top") runFind("top"); };
 find.preview.addEventListener("ended", () => { stopPreview(); renderFind(); });
 player.addEventListener("play", () => { if (find.previewing) { stopPreview(); if ($("findDialog").open) renderFind(); } });
@@ -962,10 +1068,78 @@ $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", 
 $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
 
+// ---------- copies kept on this device (Drive library) ----------
+const kept = {
+  map: {}, busy: false, queue: [],
+  async load() { this.map = await settings.get("driveOffline", {}); },
+  has(id) { return !!this.map[id]; },
+  bytes() { return Object.values(this.map).reduce((n, k) => n + (k.size || 0), 0); },
+  async forget(id) { delete this.map[id]; await audioStore.remove("d:" + id); await settings.set("driveOffline", this.map); },
+  /** Copy songs from Drive onto this device, one at a time. */
+  keep(list) {
+    const todo = list.filter((s) => !this.has(s.id) && !this.queue.some((q) => q.id === s.id));
+    if (!todo.length) { toast("Already on this device"); return; }
+    this.queue.push(...todo); protect(); this.pump();
+  },
+  async pump() {
+    if (this.busy) return;
+    this.busy = true;
+    let done = 0, failed = "";
+    while (this.queue.length) {
+      const song = this.queue.shift();
+      toast(`Saving on this device: ${song.title} (${this.queue.length} more)`);
+      try {
+        const t = await auth.token();
+        if (!t) throw new Error("signed out of Google Drive");
+        const blob = await (await new Drive(t).get(song.id)).blob();
+        await audioStore.put("d:" + song.id, blob);
+        this.map[song.id] = { file: song.file, size: blob.size, at: Date.now() };
+        await settings.set("driveOffline", this.map);
+        done++;
+        refresh(false);
+      } catch (e) { failed = e.message; if (/signed out|quota|space/i.test(e.message)) this.queue = []; }
+    }
+    this.busy = false;
+    toast(failed ? `${done} saved on this device · stopped: ${failed}` : `${done} song${done === 1 ? "" : "s"} saved on this device`);
+    renderKept();
+  },
+  async clear() {
+    for (const id of Object.keys(this.map)) await audioStore.remove("d:" + id);
+    this.map = {}; await settings.set("driveOffline", this.map);
+  },
+};
+function renderKept() {
+  $("kBox").classList.toggle("hide", source !== drive);
+  const n = Object.keys(kept.map).length;
+  $("kInfo").textContent = n ? `${n} song${n === 1 ? "" : "s"} kept here (${size(kept.bytes())}). They play without internet and use no mobile data.`
+    : "Nothing kept here yet. Use “Keep on this device” on a song or playlist to play it without internet.";
+  $("kClear").disabled = !n;
+}
+$("sdKeep").onclick = async () => {
+  const song = state.byId.get(state.menuFor); $("songDialog").close(); if (!song) return;
+  if (kept.has(song.id)) { await kept.forget(song.id); toast("Copy removed from this device"); refresh(false); }
+  else kept.keep([song]);
+};
+$("pdKeep").onclick = () => {
+  const pl = state.lists.find((p) => p.id === state.menuList); $("plDialog").close(); if (!pl) return;
+  kept.keep(pl.ids.map((id) => state.byId.get(id)).filter(Boolean));
+};
+$("kFavs").onclick = () => kept.keep(state.all.filter((s) => s.fav));
+$("kClear").onclick = async () => {
+  if (!confirm("Remove every copy kept on this device? The songs stay in Google Drive.")) return;
+  await kept.clear(); renderKept(); refresh(false);
+};
+
 // ---------- start ----------
 async function reload() {
   try { state.all = await source.list(); }
   catch (e) {
+    const offline = source === drive ? await drive.offlineList() : [];
+    if (offline.length) {
+      state.all = offline; state.byId = new Map(offline.map((s) => [s.id, s]));
+      toast(`Google Drive not reachable (${e.message}): showing the ${offline.length} song${offline.length === 1 ? "" : "s"} kept on this device`);
+      refresh(); return;
+    }
     if (source === drive) {
       state.all = []; state.byId = new Map();
       emptyMessage(!looksLikeClientId(cloud.clientId) || !cloud.folderId ? "Google Drive is not set up yet" : "Signed out of Google Drive",
@@ -998,6 +1172,7 @@ function drawQr(canvas, text) {
 }
 function renderSettings() {
   const isPc = source === desktop;
+  renderKept();
   $("setPc").classList.toggle("hide", !isPc);
   $("setModes").classList.toggle("hide", isPc);
   const driveOn = !isPc && cloud.mode === "drive";
@@ -1069,7 +1244,8 @@ $("dFolderFind").onclick = async () => {
 $("dFolderQ").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("dFolderFind").click(); } });
 $("dFolderUse").onclick = () => { const id = folderIdFrom($("dFolderLink").value); if (id) chooseFolder(id); else toast("Paste the folder's link from Drive"); };
 $("dOff").onclick = async () => {
-  if (!confirm("Disconnect Google Drive on this device? Your songs stay in Drive; this device forgets the sign-in ID and folder.")) return;
+  if (!confirm("Disconnect Google Drive on this device? Your songs stay in Drive; this device forgets the sign-in ID and folder, and removes the songs kept here.")) return;
+  await kept.clear(); await settings.set("driveListing", null);
   try { if (tokenValid(driveToken)) await fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(driveToken.token), { method: "POST" }); } catch (e) { /* offline */ }
   Object.assign(cloud, { mode: "browser", clientId: "", folderId: "", folderName: "", email: "" }); driveToken = null;
   await saveCloud(); await settings.set("driveToken", null); location.reload();
@@ -1122,6 +1298,7 @@ async function start() {
   } else if (cloud.mode === "drive") {
     source = drive; KEY.last = "lastDrive";
     document.body.classList.add("drive");
+    await kept.load();
     $("localAdd").querySelector("p").textContent = "Songs are uploaded to your Google Drive music folder. Your PC then adds them to its library.";
     $("emptySettings").textContent = "Sign in";
     if (tokenValid(driveToken) && !cloud.email) {

@@ -29,6 +29,7 @@ header { flex: none; padding: 10px 14px 6px; border-bottom: 1px solid var(--line
 .filters select { max-width: 42vw; }
 .chip { flex: none; font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
 .chip.second { opacity: .55; }
+.chip.kept { color: var(--accent); }
 .chip.none { color: var(--dim); border-style: dashed; }
 details.desk { margin: 12px 0; border-top: 1px solid var(--line); padding-top: 10px; }
 details.desk summary { cursor: pointer; font-weight: 600; min-height: 40px; }
@@ -115,6 +116,8 @@ dialog { max-height: 94vh; overflow-y: auto; }
 .frow .state.ok { color: var(--accent); } .frow .state.bad { color: var(--bad); }
 .frow progress { height: 6px; display: block; margin-top: 4px; }
 #find { position: relative; }
+textarea { width: 100%; font: inherit; color: inherit; background: #0b0f14; border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 10px; resize: vertical; }
+.frow input[type=checkbox] { width: 26px; height: 26px; flex: none; accent-color: var(--accent); }
 .badge { position: absolute; top: 4px; right: 2px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--accent-ink);
          font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; padding: 0 5px; }
 .choices { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
