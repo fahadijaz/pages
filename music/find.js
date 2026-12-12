@@ -110,6 +110,13 @@ export function stateLabel(r) {
   return { sent: "Sent to your PC", waiting: "Waiting for your PC", queued: "Waiting", searching: "Searching…", tagging: "Cover and tags…", done: "Added to library",
            have: "Already in your library", failed: "Failed" + (r.error ? ": " + r.error : "") }[r.state] || r.state;
 }
+/** What to do about a failed request, and when the PC tries it again by itself. */
+export function failedHelp(r, now = Date.now()) {
+  if (r.state !== "failed") return r.state === "searching" && r.note ? r.note : "";
+  const at = r.retry_at ? new Date(r.retry_at * 1000) : null;
+  const again = at && at.getTime() > now ? ` Tried again by itself at ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}.` : "";
+  return ((r.advice || "") + again).trim();
+}
 export const isActive = (r) => ["sent", "waiting", "queued", "searching", "downloading", "tagging"].includes(r.state);
 
 /** GET JSON from another site: a normal request first, then a script tag (JSONP) where the site refuses the first. */

@@ -6,6 +6,8 @@ import { readTags, fromFileName } from "./tags.js";
 import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
+import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
+import { failedHelp } from "./find.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
 import { REGIONS, placeName, mergeCharts, topPlayed, topPlayedUrl, SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
@@ -808,6 +810,7 @@ async function playSong(id, position = 0, autoplay = true) {
   }
   showNowPlaying(song);
   if (autoplay) panelOnPlay();
+  if (panel.open) loadWave(song); else wave.key = "";
   draw(true);
   settings.set(KEY.last, { id, position });
   if (autoplay) {
@@ -1313,10 +1316,17 @@ function requestRow(r) {
   const sub = document.createElement("div"); sub.className = "artist"; sub.textContent = [r.artist, r.kind === "video" ? "Video (MP4)" : r.kind === "podcast" ? "Podcast" : ""].filter(Boolean).join(" · ");
   const st = document.createElement("div"); st.className = "state" + (r.state === "done" ? " ok" : r.state === "failed" ? " bad" : ""); st.textContent = stateLabel(r);
   text.append(title, sub, st);
+  const help = failedHelp(r);
+  if (help) { const h = document.createElement("div"); h.className = "help"; h.textContent = help; text.append(h); }
   if (r.state === "downloading" && typeof r.pct === "number") { const p = document.createElement("progress"); p.max = 100; p.value = r.pct; text.append(p); }
   row.append(text);
   const button = (label, action) => { const b = document.createElement("button"); b.textContent = label; b.onclick = async () => { await requestsApi.act(r.id, action); await pollRequests(); }; row.append(b); };
   if (r.state === "failed") button("Try again", "retry");
+  if (r.state === "failed" && (r.title || r.artist)) {
+    const b = document.createElement("button"); b.textContent = "Other versions"; b.title = "Search for this song and pick another result";
+    b.onclick = () => { $("fQuery").value = [r.artist, r.title].filter(Boolean).join(" "); if ([...$("fKind").options].some((o) => o.value === "youtube")) $("fKind").value = "youtube"; syncPickers(); runFind("search"); };
+    row.append(b);
+  }
   if (r.state === "have") button("Get anyway", "retry");
   if (!["searching", "downloading", "tagging"].includes(r.state)) button("Remove", "remove");
   return row;
@@ -1380,6 +1390,12 @@ function renderFind() {
       : `${c.songs} songs in the CSV · ${Object.entries(c.by_status || {}).map(([k, v]) => `${v} ${k}`).join(" · ")}. Downloaded songs are marked in the CSV as they finish.`;
   } else if (find.tab === "requests") {
     box.replaceChildren(...[...find.requests].reverse().map(requestRow));
+    const failed = find.requests.filter((r) => r.state === "failed");
+    if (failed.length > 1) {
+      const all = document.createElement("button"); all.className = "showMore"; all.textContent = `Try all ${failed.length} failed again`;
+      all.onclick = async () => { for (const r of failed) await requestsApi.act(r.id, "retry"); await pollRequests(); };
+      box.prepend(all);
+    }
     $("fStatus").textContent = find.requests.length
       ? (find.canCollect ? "" : source === drive ? "Sent to your PC through Google Drive. The PC downloads them while its web player (webserver.py) is running."
                                                    : "These wait on this device. They are sent to your PC once Google Drive is connected in Settings.")
@@ -1664,6 +1680,7 @@ function syncPickers() {
     const o = sel.selectedOptions[0], label = o ? o.textContent : title;
     b.textContent = label; b.insertAdjacentHTML("beforeend", svg("collapse"));
     b.classList.toggle("active", sel.classList.contains("active")); b.setAttribute("aria-label", `${title}: ${label}`);
+    b.classList.toggle("unset", sel.value === "");
   }
 }
 function openPicker(sel, title) {
@@ -1709,6 +1726,7 @@ function setPanel(open, side, remember = true) {
   document.body.classList.toggle("np-left", open && panel.side === "left"); document.body.classList.toggle("np-right", open && panel.side === "right");
   if (remember) { panel.wish = open ? "1" : "0"; try { localStorage.setItem("npSide", panel.side); localStorage.setItem("npOpen", panel.wish); } catch (e) { /* this visit */ } }
   $("npExpand").setAttribute("aria-expanded", String(open));
+  if (open) { waveLoop(); const song = state.byId.get(state.current); if (song && wave.key !== habitKey(song)) loadWave(song); }
   requestAnimationFrame(() => { readRow(); refreshHeights(); });          // the list is narrower or wider now
 }
 /** When a song starts: the big player opens by itself on car-sized screens (unless it was closed, or tiles are shown). */
@@ -1721,25 +1739,175 @@ $("npExpand").onclick = () => setPanel(true);
 $("npCover").onclick = () => { if (!panel.open) setPanel(true); };
 $("npClose").onclick = () => setPanel(false);
 $("npSwap").onclick = () => setPanel(true, panel.side === "left" ? "right" : "left");
-// Two fingers swiped sideways move the player to that side; one finger swiped down on the phone's full-screen player closes it.
+// ---------- gestures ----------
+// One finger, by where it starts:            sideways                         up / down
+//   the list (no folder open)                previous / next tab              (scrolls)
+//   the list inside a folder/artist/playlist right: back                      down at the top: back
+//   the player bar                           previous / next song             up: big player
+//   the big player                           previous / next song             down: back to the bar
+//   the wave in the big player               seek (handled by the wave itself)
+//   a window (Settings, Get new music, ...)  -                                down at its top: close
+// Two fingers sideways move the big player to that side. A long press on a row starts selecting with it.
+// Sliders, the wave, text fields and strips that scroll sideways keep their own touch.
 // Touch events, not pointer events: the browser cancels pointers when it thinks a pinch began, but keeps sending touches.
+const SWIPE_PX = 70, SWIPE_START = 12, CLOSE_PX = 110, LONG_PRESS_MS = 550;
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const OWN_TOUCH = "#wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
 let swipe = null;
+function stepTab(dir) {
+  const tabs = [...$("groupTabs").children], at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"), to = tabs[at + dir];
+  if (!to) return false;
+  to.click(); to.scrollIntoView?.({ block: "nearest", inline: "center" });
+  if (!calm()) rowsBox.animate([{ transform: `translateX(${dir * 48}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
+  return true;
+}
+/** The playing song slides away with the finger and the next (or previous) one slides in from the other side. */
+function swipeSong(dir, box) {
+  const id = dir > 0 ? (state.upNext[0] || nextId(state.order, state.current, { shuffle: false, repeat: state.repeat === "off" ? "off" : "all", manual: true, played: state.played }))
+                     : previousId(state.order, state.current);
+  if (!state.current || !id) { box.style.transition = "transform .2s"; box.style.transform = ""; return false; }
+  const go = () => { if (dir > 0) goNext(true); else playSong(id); };
+  if (calm()) { box.style.transform = ""; go(); return true; }
+  box.style.transition = "transform .16s ease-in, opacity .16s"; box.style.transform = `translateX(${-dir * 110}%)`; box.style.opacity = "0";
+  setTimeout(() => {
+    go();
+    box.style.transition = "none"; box.style.transform = `translateX(${dir * 60}%)`;
+    requestAnimationFrame(() => requestAnimationFrame(() => { box.style.transition = "transform .22s ease-out, opacity .22s"; box.style.transform = ""; box.style.opacity = ""; }));
+  }, 160);
+  return true;
+}
+function dialogAtTop(target, dlg) {
+  for (let el = target; el && el !== dlg.parentElement; el = el.parentElement) if (el.scrollTop > 0) return false;
+  return true;
+}
 document.addEventListener("touchstart", (e) => {
-  swipe = { n: e.touches.length, x: [...e.touches].map((t) => t.clientX), y: e.touches[0].clientY, onPlayer: !!e.target.closest?.("#player"), done: false,
-            atListTop: !!e.target.closest?.("#scroller, #banner") && scroller.scrollTop <= 0 && !$("banner").classList.contains("hide") };
+  const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
+  swipe = { n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
+            zone: dlg ? "dialog" : t.closest?.("#player") ? "player" : t.closest?.("#scroller, #banner") ? "list" : "",
+            dlg: dlg && dialogAtTop(t, dlg) ? dlg : null, inside: !$("banner").classList.contains("hide"), listTop: scroller.scrollTop <= 0,
+            box: $("player").querySelector(".now") };
+  clearTimeout(swipe.press);
+  const row = !dlg && e.touches.length === 1 && !state.selecting && t.closest?.("#rows .row");
+  if (row && !t.closest("button, input")) swipe.press = setTimeout(() => {            // long press: start selecting with this row
+    swipe.done = true; navigator.vibrate?.(15); setSelecting(true);
+    if (row.dataset.group !== undefined) { for (const id of folderIds(row.dataset.group)) state.picked.add(id); renderSel(); draw(true); } else togglePick(row.dataset.id, true);
+  }, LONG_PRESS_MS);
 }, { passive: true });
 document.addEventListener("touchmove", (e) => {
-  if (!swipe || swipe.done || e.touches.length !== swipe.n) return;
+  if (!swipe) return;
+  const dx = e.touches[0].clientX - swipe.x[0], dy = e.touches[0].clientY - swipe.y;
+  if (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START) clearTimeout(swipe.press);
+  if (swipe.done || e.touches.length !== swipe.n) return;
   if (swipe.n === 2) {
     const d = [...e.touches].map((t, i) => t.clientX - swipe.x[i]);
     if (d.every((v) => v > SWIPE_PX) || d.every((v) => v < -SWIPE_PX)) { swipe.done = true; setPanel(true, d[0] > 0 ? "right" : "left"); toast("Player on the " + panel.side); }
-  } else if (swipe.n === 1 && swipe.onPlayer && panel.open && narrow() && !e.target.closest?.("input") && e.touches[0].clientY - swipe.y > SWIPE_PX * 1.5) {
-    swipe.done = true; setPanel(false);
-  } else if (swipe.n === 1 && swipe.atListTop && !state.selecting && e.touches[0].clientY - swipe.y > SWIPE_PX * 1.5 && Math.abs(e.touches[0].clientX - swipe.x[0]) < SWIPE_PX) {
-    swipe.done = true; $("bClose").click();                    // pulled down at the top of an open folder, artist or playlist: back
+    return;
+  }
+  if (swipe.n !== 1) return;
+  if (!swipe.mode && (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START)) swipe.mode = Math.abs(dx) > Math.abs(dy) ? "x" : "y";    // the first clear direction decides
+  if (swipe.zone === "player" && state.current) {
+    if (swipe.mode === "x") { swipe.box.style.transition = "none"; swipe.box.style.transform = `translateX(${dx}px)`; swipe.box.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / 400)); swipe.dx = dx; }
+    else if (swipe.mode === "y" && panel.open && dy > SWIPE_PX * 1.3) { swipe.done = true; setPanel(false); }
+    else if (swipe.mode === "y" && !panel.open && dy < -SWIPE_PX * 0.7) { swipe.done = true; setPanel(true); }
+  } else if (swipe.zone === "list") {
+    if (swipe.mode === "x" && Math.abs(dx) > SWIPE_PX && Math.abs(dy) < SWIPE_PX * 0.7) {
+      swipe.done = true;
+      if (swipe.inside) { if (dx > 0) $("bClose").click(); } else stepTab(dx < 0 ? 1 : -1);
+    } else if (swipe.mode === "y" && swipe.inside && swipe.listTop && !state.selecting && dy > SWIPE_PX * 1.5) { swipe.done = true; $("bClose").click(); }
+  } else if (swipe.zone === "dialog" && swipe.dlg && swipe.mode === "y" && dy > 0) {
+    swipe.dy = dy; swipe.dlg.style.transition = "none"; swipe.dlg.style.transform = `translateY(${dy * 0.8}px)`; swipe.dlg.style.opacity = String(Math.max(0.4, 1 - dy / 500));
   }
 }, { passive: true });
-const SWIPE_PX = 70;
+function touchDone() {
+  if (!swipe) return;
+  clearTimeout(swipe.press);
+  if (swipe.zone === "player" && swipe.dx !== undefined) {
+    if (Math.abs(swipe.dx) > SWIPE_PX * 1.2) swipeSong(swipe.dx < 0 ? 1 : -1, swipe.box);
+    else { swipe.box.style.transition = "transform .2s, opacity .2s"; swipe.box.style.transform = ""; swipe.box.style.opacity = ""; }
+  }
+  if (swipe.dlg && swipe.dy !== undefined) {
+    const dlg = swipe.dlg, close = swipe.dy > CLOSE_PX;
+    dlg.style.transition = "transform .18s, opacity .18s";
+    if (close) { dlg.style.transform = "translateY(60%)"; dlg.style.opacity = "0"; setTimeout(() => { dlg.close(); dlg.style.transition = dlg.style.transform = dlg.style.opacity = ""; }, calm() ? 0 : 170); }
+    else { dlg.style.transform = ""; dlg.style.opacity = ""; }
+  }
+  swipe = null;
+}
+document.addEventListener("touchend", touchDone, { passive: true });
+document.addEventListener("touchcancel", touchDone, { passive: true });
+rowsBox.addEventListener("contextmenu", (e) => { if (state.selecting) e.preventDefault(); });      // the long press already did its job
+// Double tap on the big cover: favourite, with a heart that pops.
+$("npCover").addEventListener("dblclick", () => {
+  if (!panel.open || !state.current) return;
+  const song = state.byId.get(state.current); if (song && !song.fav) $("npFav").click();
+  const h = document.createElement("div"); h.className = "heartPop"; h.innerHTML = svg("heart"); $("player").append(h); setTimeout(() => h.remove(), 700);
+});
+
+// ---------- the wave: the big player's seek bar ----------
+const wave = { peaks: fakePeaks(""), real: new Map(), stored: null, drag: null, raf: 0, key: "" };
+const WAVE_KEPT = 400;                  // songs whose bars are remembered on the device
+const WAVE_MAX_BYTES = 40e6;            // longer files (podcasts) keep the drawn pattern
+const WAVE_AFTER_MS = 1500;             // the song starts first; its bars are worked out a moment later
+async function loadWave(song) {
+  const key = habitKey(song); wave.key = key;
+  if (!wave.stored) wave.stored = await settings.get("peaks", {});
+  if (wave.stored[key]) wave.real.set(key, unpackPeaks(wave.stored[key]));
+  wave.peaks = wave.real.get(key) || fakePeaks(key); drawWave();
+  if (wave.real.has(key) || (source === drive && !kept.has(song.id))) return;      // streaming from Drive: reading the whole file again would double the data
+  await new Promise((r) => setTimeout(r, WAVE_AFTER_MS));
+  if (wave.key !== key || !panel.open) return;
+  try {
+    const got = await source.audioUrl(song), r = await fetch(got.url);
+    if (!r.ok || Number(r.headers.get("content-length") || 0) > WAVE_MAX_BYTES) return;
+    const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext, audio = await new Ctx(1, 2, 44100).decodeAudioData(await r.arrayBuffer());
+    if (got.owned) URL.revokeObjectURL(got.url);
+    const peaks = peaksFrom(audio.getChannelData(0));
+    wave.real.set(key, peaks); wave.stored[key] = packPeaks(peaks);
+    const keys = Object.keys(wave.stored); for (const k of keys.slice(0, Math.max(0, keys.length - WAVE_KEPT))) delete wave.stored[k];
+    settings.set("peaks", wave.stored);
+    if (wave.key === key) { wave.peaks = peaks; drawWave(); }
+  } catch (e) { /* the drawn pattern stays */ }
+}
+function drawWave() {
+  const c = $("wave"); if (!panel.open || !c.clientWidth) return;
+  const ratio = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== Math.round(W * ratio) || c.height !== Math.round(H * ratio)) { c.width = Math.round(W * ratio); c.height = Math.round(H * ratio); }
+  const g = c.getContext("2d"); g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, W, H);
+  const d = player.duration > 0 && isFinite(player.duration) ? player.duration : 0;
+  const t = wave.drag ? wave.drag.time : seekWish !== null ? seekWish * d : player.currentTime || 0, prog = d ? t / d : 0;
+  const lay = waveLayout(prog, W), base = H * 0.68, accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#f50";
+  for (let i = lay.first; i <= lay.last; i++) {
+    const x = lay.x(i), v = Math.max(0.06, wave.peaks[i] || 0), played = i < prog * WAVE_BARS;
+    g.globalAlpha = played ? 1 : 0.8; g.fillStyle = played ? accent : "#fff"; g.fillRect(x, base - v * base, BAR, v * base);
+    g.globalAlpha = played ? 0.45 : 0.3; g.fillRect(x, base + 2, BAR, v * (H - base - 2));          // the lighter mirror below the line
+  }
+  g.globalAlpha = 1;
+  c.setAttribute("aria-valuenow", String(Math.round(prog * 100))); c.setAttribute("aria-valuetext", `${clock(t)} of ${clock(d)}`);
+}
+function waveLoop() { cancelAnimationFrame(wave.raf); if (!panel.open) return; drawWave(); wave.raf = requestAnimationFrame(waveLoop); }
+// Hold and move: the wave follows the finger, the time shows large, and the song jumps there on release.
+$("wave").addEventListener("pointerdown", (e) => {
+  if (!(player.duration > 0)) return;
+  $("wave").setPointerCapture(e.pointerId);
+  wave.drag = { x: e.clientX, from: player.currentTime || 0, time: player.currentTime || 0, moved: false };
+});
+$("wave").addEventListener("pointermove", (e) => {
+  if (!wave.drag) return;
+  const dx = e.clientX - wave.drag.x;
+  if (Math.abs(dx) > 4 && !wave.drag.moved) { wave.drag.moved = true; document.body.classList.add("scrub"); }
+  if (!wave.drag.moved) return;
+  wave.drag.time = scrubTime(wave.drag.from, dx, player.duration);
+  $("scrubTime").textContent = `${clock(wave.drag.time)}  |  ${clock(player.duration)}`;
+});
+function waveDone(e) {
+  if (!wave.drag) return;
+  const d = wave.drag; wave.drag = null; document.body.classList.remove("scrub");
+  // a tap goes to the tapped bar; a drag goes to where the wave was let go
+  const to = d.moved ? d.time : e.type === "pointerup" ? scrubTime(d.from, $("wave").getBoundingClientRect().left + $("wave").clientWidth / 2 - e.clientX, player.duration) : null;
+  if (to !== null && e.type === "pointerup") { seekWish = to / player.duration; applySeek(); }
+}
+$("wave").addEventListener("pointerup", waveDone);
+$("wave").addEventListener("pointercancel", waveDone);
 
 // ---------- look: colours, size and player side in two taps ----------
 function syncLook() {

@@ -516,3 +516,27 @@ body.topLang #fCountryChips, body.topLang #fCountryPick { opacity: .45; }
   #sortPick::before { content: "⇅"; font-size: 18px; } #sortPick svg { display: none; }
 }
 #count, body.np #count { flex: none; max-width: 45%; }
+
+/* ------------------------------------------- the wave, gestures, failed requests */
+#wave, #scrubTime { display: none; }
+body.np #seek { display: none; }
+body.np #wave { display: block; order: 2; width: calc(100% + 2 * var(--pad)); margin: 6px calc(-1 * var(--pad)) 2px; height: clamp(64px, 13vh, 120px); touch-action: none; cursor: ew-resize;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+body.np #wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* while a finger holds the wave: only the wave and a large time */
+body.np.scrub #scrubTime { display: block; position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: clamp(34px, 7vw, 64px); font-weight: 300;
+  font-variant-numeric: tabular-nums; white-space: pre; color: #fff; pointer-events: none; }
+body.np.scrub .now, body.np.scrub .controls, body.np.scrub .sideHead { opacity: 0; transition: opacity .15s; }
+body.np .now, body.np .controls, body.np .sideHead { transition: opacity .2s; }
+.now { will-change: transform; }
+.heartPop { position: absolute; left: 50%; top: 28%; width: 120px; height: 120px; margin-left: -60px; pointer-events: none; animation: heartPop .7s ease-out forwards; }
+.heartPop svg { width: 100%; height: 100%; fill: #fff; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .5)); }
+@keyframes heartPop { 0% { transform: scale(.3); opacity: 0; } 30% { transform: scale(1.15); opacity: 1; } 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .heartPop { animation-duration: .01s; } }
+/* a small handle says: this window can be pulled down */
+@media (pointer: coarse) { dialog::before { content: ""; display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: -6px auto 8px; } }
+.frow .help { font-size: var(--fs-s); color: var(--warn); margin-top: 2px; white-space: normal; }
+@media (max-width: 600px) {
+  #langFilterPick.unset { flex: none !important; font-size: 0; width: var(--ctl-s); min-width: var(--ctl-s); padding: 0; justify-content: center; }
+  #langFilterPick.unset::before { content: "🌐"; font-size: 17px; filter: grayscale(1) brightness(1.6); } #langFilterPick.unset svg { display: none; }
+}

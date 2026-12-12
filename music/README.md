@@ -13,6 +13,7 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `qr.js` | QR code generator (Kazuhiko Arase, MIT) for the setup code shown to other devices. |
 | `find.js` | Finding music to add: catalogue search and top songs (iTunes) in the shape the Find screen shows, request state labels. Regions and `LANGUAGE_CHARTS` (top songs by language). |
 | `youtube.js` | Optional YouTube search with the person's own Data API key: request addresses, answers as songs, and the usage record (units per day against the 10,000 allowance). Used only where no PC is reachable and a key is saved. |
+| `wave.js` | The big player's seek bar: loudness bars from audio samples, a drawn pattern until they are known, packing for storage, bar positions and the time a drag leads to. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
 | `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs`, `node music/dev/test_find.mjs`, `node music/dev/test_drive.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
