@@ -67,7 +67,7 @@ button { min-height: var(--ctl); padding: 0 14px; border-radius: var(--r); borde
          font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
          transition: background .12s, border-color .12s, color .12s; }
 button:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-button:active { transform: translateY(1px); }
+button:active { transform: scale(.94); }
 button:disabled { opacity: .45; cursor: default; transform: none; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 button.primary:hover { filter: brightness(1.08); }
@@ -348,7 +348,9 @@ body.dropping::after { content: "Drop songs to add them"; position: fixed; inset
   #findDialog .bar .search { flex: 1 1 140px; min-width: 120px; }
   #findDialog #fKind { flex: 0 1 auto; max-width: 36vw; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+/* Movement is on unless switched off (Look → Movement). "As the device says" follows the device's reduce-motion setting. */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::backdrop { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+@media (prefers-reduced-motion: reduce) { :root[data-motion="auto"] *, :root[data-motion="auto"] *::backdrop { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
 
 /* ==========================================================================
    Choosers, filters, tiles and the big player
@@ -532,7 +534,7 @@ body.np .now, body.np .controls, body.np .sideHead { transition: opacity .2s; }
 .heartPop { position: absolute; left: 50%; top: 28%; width: 120px; height: 120px; margin-left: -60px; pointer-events: none; animation: heartPop .7s ease-out forwards; }
 .heartPop svg { width: 100%; height: 100%; fill: #fff; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .5)); }
 @keyframes heartPop { 0% { transform: scale(.3); opacity: 0; } 30% { transform: scale(1.15); opacity: 1; } 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.3); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .heartPop { animation-duration: .01s; } }
+
 /* a small handle says: this window can be pulled down */
 @media (pointer: coarse) { dialog::before { content: ""; display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--line); margin: -6px auto 8px; } }
 .frow .help { font-size: var(--fs-s); color: var(--warn); margin-top: 2px; white-space: normal; }
@@ -540,3 +542,50 @@ body.np .now, body.np .controls, body.np .sideHead { transition: opacity .2s; }
   #langFilterPick.unset { flex: none !important; font-size: 0; width: var(--ctl-s); min-width: var(--ctl-s); padding: 0; justify-content: center; }
   #langFilterPick.unset::before { content: "🌐"; font-size: 17px; filter: grayscale(1) brightness(1.6); } #langFilterPick.unset svg { display: none; }
 }
+
+/* ------------------------------------------- movement: springy, quick, the same curve everywhere */
+:root { --spring: cubic-bezier(.32, .72, 0, 1); --bounce: cubic-bezier(.34, 1.56, .64, 1); --t-fast: .14s; --t: .32s; --t-slow: .46s; }
+/* things you press give way under the finger and spring back */
+button, .row, .frow, .chip, .gtabs button { -webkit-tap-highlight-color: transparent; }
+button { transition: transform var(--t-fast) var(--spring), background-color .18s, border-color .18s, color .18s, opacity .18s, box-shadow .18s; }
+button:active { opacity: .82; }
+button.icon:active, #play:active, .back:active { transform: scale(.86); }
+.row, .frow { transition: background-color .18s, transform var(--t-fast) var(--spring); }
+.row:active, .frow:active { background: var(--raise); }
+.row.tile:active { transform: scale(.96); }
+.row .cover, .frow .cover { transition: transform var(--t) var(--spring); }
+.row:active .cover { transform: scale(.92); }
+/* a switch that turns on pops */
+button[aria-pressed="true"] > svg, #npFav.on > svg, .fav.on > svg { animation: pop var(--t) var(--bounce); }
+@keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.22); } 100% { transform: scale(1); } }
+#play > svg { animation: swap var(--t-fast) var(--spring); }
+@keyframes swap { from { transform: scale(.6) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+/* tabs and chips: the highlight glides */
+.gtabs button, .chips button, .tabs button, .chip { transition: background-color var(--t) var(--spring), color .2s, transform var(--t-fast) var(--spring); }
+/* windows rise from below (touch) or grow from the middle (mouse); they leave the same way */
+dialog[open] { animation: dlgIn var(--t-slow) var(--spring); }
+dialog[open]::backdrop { animation: fadeIn var(--t) ease-out; }
+dialog.closing { animation: dlgOut .2s ease-in forwards; }
+dialog.closing::backdrop { animation: fadeOut .2s ease-in forwards; }
+@keyframes dlgIn { from { transform: scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes dlgOut { to { transform: scale(.96); opacity: 0; } }
+@media (pointer: coarse) {
+  @keyframes dlgIn { from { transform: translateY(60%); opacity: .4; } to { transform: none; opacity: 1; } }
+  @keyframes dlgOut { to { transform: translateY(60%); opacity: 0; } }
+}
+@keyframes fadeIn { from { opacity: 0; } } @keyframes fadeOut { to { opacity: 0; } }
+/* the options of a sheet arrive one after the other */
+#pkList > * { animation: rise var(--t) var(--spring) backwards; }
+#pkList > *:nth-child(2) { animation-delay: .02s; } #pkList > *:nth-child(3) { animation-delay: .04s; } #pkList > *:nth-child(4) { animation-delay: .06s; }
+#pkList > *:nth-child(5) { animation-delay: .08s; } #pkList > *:nth-child(n+6) { animation-delay: .1s; }
+@keyframes rise { from { transform: translateY(14px); opacity: 0; } }
+/* messages slide up; bars slide in */
+#toast { transition: opacity .25s, transform var(--t) var(--spring); transform: translate(-50%, 16px) scale(.96); }
+#toast.show { transform: translate(-50%, 0); }
+#selBar:not(.hide), #banner:not(.hide), #chips:not(:empty), #jumpNow:not(.hide) { animation: rise var(--t) var(--spring); }
+/* the big cover breathes with the music: smaller when paused */
+body.np #npCover { transition: transform var(--t-slow) var(--bounce), box-shadow var(--t-slow); }
+body.np footer.paused #npCover { transform: scale(.84); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+#npTitle, #npArtist { transition: opacity .2s; }
+/* progress and meters move smoothly */
+progress, .bar i, .meter i { transition: width var(--t) ease-out; }

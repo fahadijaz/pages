@@ -355,6 +355,17 @@ async function findDesktop() {
 
 // ---------- small helpers ----------
 let toastTimer = 0;
+// Movement: "full" (default), "auto" (as the device's reduce-motion setting says) or "off". Chosen in Look.
+const savedMotion = () => { try { return localStorage.getItem("motion") || "full"; } catch (e) { return "full"; } };
+function applyMotion(choice) { document.documentElement.dataset.motion = ["auto", "off"].includes(choice) ? choice : "full"; }
+applyMotion(savedMotion());
+const calm = () => { const m = document.documentElement.dataset.motion; return m === "off" || (m === "auto" && matchMedia("(prefers-reduced-motion: reduce)").matches); };
+const SPRING = "cubic-bezier(.32, .72, 0, 1)";
+/** The list arrives from a side (dir 1: from the right, -1: from the left) or grows in (dir 0). */
+function slideRows(dir) {
+  if (calm()) return;
+  rowsBox.animate([{ transform: dir ? `translateX(${dir * 22}%)` : "scale(.97)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 340, easing: SPRING });
+}
 function toast(text) {
   $("toast").textContent = text; $("toast").classList.add("show");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3000);
@@ -578,7 +589,7 @@ rowsBox.addEventListener("click", (e) => {
       for (const id of ids) if (all) state.picked.delete(id); else state.picked.add(id);
       e.preventDefault(); renderSel(); draw(true); return;
     }
-    state.group = row.dataset.group; scroller.scrollTop = 0; refresh(false); return;   // open a folder
+    state.group = row.dataset.group; scroller.scrollTop = 0; refresh(false); slideRows(1); return;   // open a folder: it comes in from the right
   }
   const song = state.byId.get(row.dataset.id); if (!song) return;
   const act = e.target.closest("[data-act]")?.dataset.act;
@@ -610,7 +621,7 @@ function showPlaylist(id) {
 }
 $("bClose").onclick = () => {
   if (state.artist || state.playlistId) { state.artist = ""; state.playlistId = ""; } else state.group = null;
-  scroller.scrollTop = 0; refresh(false);
+  scroller.scrollTop = 0; refresh(false); slideRows(-1);                 // back: the list returns from the left
 };
 $("bPlay").onclick = () => { if (state.shown.length) { if (state.shuffle) toggleShuffle(); startFrom(state.shown[0].id); } };
 $("bShuffle").onclick = () => {
@@ -1652,7 +1663,7 @@ player.addEventListener("play", () => { if (find.previewing) { stopPreview(); if
 // ---------- search, sort, filter ----------
 let searchTimer = 0;
 $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.query = $("search").value; scroller.scrollTop = 0; refresh(false); }, 120); });
-$("viewBtn").onclick = () => { state.layout = state.layout === "grid" ? "list" : "grid"; scroller.scrollTop = 0; refresh(false); };
+$("viewBtn").onclick = () => { state.layout = state.layout === "grid" ? "list" : "grid"; scroller.scrollTop = 0; refresh(false); slideRows(0); };
 $("groupBy").add(new Option("All songs", ""));
 for (const [k, label] of Object.entries(GROUPS)) $("groupBy").add(new Option(label, k));
 $("groupBy").hidden = true;
@@ -1661,7 +1672,12 @@ $("groupTabs").replaceChildren(...[["", "Songs"], ...Object.entries(GROUPS)].map
   b.onclick = () => { $("groupBy").value = k; $("groupBy").dispatchEvent(new Event("change")); };
   return b;
 }));
-$("groupBy").onchange = () => { state.groupBy = $("groupBy").value; state.group = null; state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false); };
+$("groupBy").onchange = () => {
+  const order = ["", ...Object.keys(GROUPS)], dir = Math.sign(order.indexOf($("groupBy").value) - order.indexOf(state.groupBy));
+  state.groupBy = $("groupBy").value; state.group = null; state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false);
+  if (dir) slideRows(dir);                                  // the new view comes from the side its tab is on
+};
+$("sort").addEventListener("change", () => slideRows(0)); $("langFilter").addEventListener("change", () => slideRows(0));
 $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(false); };
 $("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
@@ -1719,15 +1735,31 @@ const panel = { open: false, side: "left", wish: null };       // wish: "1" open
 try { panel.side = localStorage.getItem("npSide") === "right" ? "right" : "left"; panel.wish = localStorage.getItem("npOpen"); } catch (e) { /* defaults */ }
 const narrow = () => matchMedia("(max-width: 900px)").matches;
 const carLike = () => document.documentElement.dataset.size === "large" || matchMedia("(pointer: coarse) and (min-width: 1000px)").matches;
+/** Where the big player comes from and leaves to: below on narrow screens, its own side on wide ones. */
+const panelAway = () => (narrow() ? "translateY(100%)" : `translateX(${panel.side === "left" ? "-100%" : "100%"})`);
+let panelMove = 0;
 function setPanel(open, side, remember = true) {
+  const was = panel.open, wasSide = panel.side, el = $("player"), turn = ++panelMove;
   if (side) panel.side = side;
   panel.open = open;
-  document.body.classList.toggle("np", open);
-  document.body.classList.toggle("np-left", open && panel.side === "left"); document.body.classList.toggle("np-right", open && panel.side === "right");
+  const apply = () => {
+    document.body.classList.toggle("np", open);
+    document.body.classList.toggle("np-left", open && panel.side === "left"); document.body.classList.toggle("np-right", open && panel.side === "right");
+    requestAnimationFrame(() => { readRow(); refreshHeights(); });
+  };
+  if (calm() || was === open && wasSide === panel.side) apply();
+  else if (open) {                                        // rises (or slides in from its side); a change of side slides in from the new one
+    apply(); el.animate([{ transform: panelAway(), opacity: 0.6 }, { transform: "none", opacity: 1 }], { duration: 420, easing: SPRING });
+  } else {                                                // leaves the way it came, then the bar comes up
+    const side0 = panel.side; panel.side = wasSide; const away = panelAway(); panel.side = side0;
+    el.animate([{ transform: "none", opacity: 1 }, { transform: away, opacity: 0.5 }], { duration: 240, easing: "cubic-bezier(.4, 0, 1, 1)" }).finished.then(() => {
+      if (turn !== panelMove) return;
+      apply(); el.animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 300, easing: SPRING });
+    }, () => {});
+  }
   if (remember) { panel.wish = open ? "1" : "0"; try { localStorage.setItem("npSide", panel.side); localStorage.setItem("npOpen", panel.wish); } catch (e) { /* this visit */ } }
   $("npExpand").setAttribute("aria-expanded", String(open));
   if (open) { waveLoop(); const song = state.byId.get(state.current); if (song && wave.key !== habitKey(song)) loadWave(song); }
-  requestAnimationFrame(() => { readRow(); refreshHeights(); });          // the list is narrower or wider now
 }
 /** When a song starts: the big player opens by itself on car-sized screens (unless it was closed, or tiles are shown). */
 function panelOnPlay() {
@@ -1751,14 +1783,12 @@ $("npSwap").onclick = () => setPanel(true, panel.side === "left" ? "right" : "le
 // Sliders, the wave, text fields and strips that scroll sideways keep their own touch.
 // Touch events, not pointer events: the browser cancels pointers when it thinks a pinch began, but keeps sending touches.
 const SWIPE_PX = 70, SWIPE_START = 12, CLOSE_PX = 110, LONG_PRESS_MS = 550;
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const OWN_TOUCH = "#wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
 let swipe = null;
 function stepTab(dir) {
   const tabs = [...$("groupTabs").children], at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"), to = tabs[at + dir];
   if (!to) return false;
   to.click(); to.scrollIntoView?.({ block: "nearest", inline: "center" });
-  if (!calm()) rowsBox.animate([{ transform: `translateX(${dir * 48}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 200, easing: "ease-out" });
   return true;
 }
 /** The playing song slides away with the finger and the next (or previous) one slides in from the other side. */
@@ -1828,7 +1858,7 @@ function touchDone() {
   if (swipe.dlg && swipe.dy !== undefined) {
     const dlg = swipe.dlg, close = swipe.dy > CLOSE_PX;
     dlg.style.transition = "transform .18s, opacity .18s";
-    if (close) { dlg.style.transform = "translateY(60%)"; dlg.style.opacity = "0"; setTimeout(() => { dlg.close(); dlg.style.transition = dlg.style.transform = dlg.style.opacity = ""; }, calm() ? 0 : 170); }
+    if (close) { dlg.style.transform = "translateY(60%)"; dlg.style.opacity = "0"; setTimeout(() => { dlg.closeNow(); dlg.style.transition = dlg.style.transform = dlg.style.opacity = ""; }, calm() ? 0 : 170); }
     else { dlg.style.transform = ""; dlg.style.opacity = ""; }
   }
   swipe = null;
@@ -1912,7 +1942,7 @@ $("wave").addEventListener("pointercancel", waveDone);
 // ---------- look: colours, size and player side in two taps ----------
 function syncLook() {
   const now = { theme: savedTheme(), size: (() => { try { return localStorage.getItem("size") || "auto"; } catch (e) { return "auto"; } })(),
-                side: panel.open ? panel.side : panel.wish === "0" ? "off" : panel.side };
+                side: panel.open ? panel.side : panel.wish === "0" ? "off" : panel.side, motion: savedMotion() };
   for (const box of $("lookDialog").querySelectorAll("[data-look]")) for (const b of box.children) b.setAttribute("aria-pressed", String(b.dataset.v === now[box.dataset.look]));
 }
 $("lookBtn").onclick = () => { syncLook(); $("lookDialog").showModal(); };
@@ -1920,7 +1950,7 @@ $("lookDialog").addEventListener("click", (e) => {
   const b = e.target.closest("[data-look] button"); if (!b) return;
   const what = b.parentElement.dataset.look, v = b.dataset.v;
   if (what === "side") setPanel(v !== "off", v === "off" ? null : v);
-  else { try { localStorage.setItem(what, v); } catch (err) { /* this visit only */ } (what === "theme" ? applyTheme : applySize)(v); }
+  else { try { localStorage.setItem(what, v); } catch (err) { /* this visit only */ } ({ theme: applyTheme, size: applySize, motion: applyMotion })[what](v); }
   syncLook();
 });
 
@@ -1971,11 +2001,23 @@ async function liveCheck() {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
 
+const DIALOG_LEAVE_MS = 190;
 // ---------- windows: close with a click outside, ✕ in the corner; they reopen as they were ----------
 for (const dlg of document.querySelectorAll("dialog")) {
   const x = document.createElement("button"); x.type = "button"; x.className = "icon dlgX"; x.textContent = "✕";
   x.setAttribute("aria-label", "Close"); x.title = "Close (Esc)"; x.onclick = () => dlg.close();
   dlg.prepend(x);
+  // Closing plays the leaving movement first. closeNow() is the immediate close.
+  const closeNow = dlg.close.bind(dlg), showNow = dlg.showModal.bind(dlg);
+  let leaving = 0;
+  dlg.closeNow = (v) => { clearTimeout(leaving); dlg.classList.remove("closing"); if (dlg.open) closeNow(v); };
+  dlg.close = (v) => {
+    if (!dlg.open || calm()) return dlg.closeNow(v);
+    if (dlg.classList.contains("closing")) return;
+    dlg.classList.add("closing"); leaving = setTimeout(() => dlg.closeNow(v), DIALOG_LEAVE_MS);
+  };
+  dlg.showModal = () => { if (dlg.classList.contains("closing")) dlg.closeNow(); if (!dlg.open) showNow(); };
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); dlg.close(); });          // Escape leaves the same way
   let downOutside = false;
   const outside = (e) => { const r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
   dlg.addEventListener("pointerdown", (e) => { downOutside = e.target === dlg && outside(e); });
