@@ -7,7 +7,8 @@ import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey
 import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
-import { failedHelp } from "./find.js";
+import { failedHelp, embedUrl } from "./find.js";
+import { stationFrom } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
 import { REGIONS, placeName, mergeCharts, topPlayed, topPlayedUrl, SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
@@ -715,6 +716,8 @@ function openSongMenu(song) {
                              size(song.size), song.plays ? `played ${song.plays}×` : "", song.views ? `${views(song.views)} views online` : "",
                              song.uploaded ? `online since ${dateOf(song.uploaded)}` : "", typeof song.lufs === "number" ? `${song.lufs.toFixed(1)} LUFS` : ""].filter(Boolean).join(" · ");
   $("sdSource").classList.toggle("hide", !song.source);
+  $("sdStation").textContent = station.seed === song.id ? "Stop the station" : "Start a station from this song";
+  $("sdStationNew").classList.toggle("hide", !find.canCollect);
   $("sdArtist").classList.toggle("hide", !song.artist || state.artist === song.artist);
   $("sdTake").classList.toggle("hide", !currentList());
   $("sdRemove").classList.toggle("hide", source !== local);
@@ -924,6 +927,7 @@ function fillFindKinds() {
   $("fKind").replaceChildren();
   for (const [k, label] of Object.entries(SEARCH_KINDS)) $("fKind").add(new Option(label, k));
   if (find.canCollect || yt.on) $("fKind").add(new Option("YouTube (any song or video)", "youtube"));
+  if (find.canCollect) $("fKind").add(new Option("SoundCloud", "soundcloud"));
   if ([...$("fKind").options].some((o) => o.value === was)) $("fKind").value = was;
   syncPickers();
 }
@@ -938,6 +942,9 @@ $("ytKeyOff").onclick = () => { yt.own = ""; yt.key = (site && site.youtubeApiKe
 
 function goNext(manual) {
   if (!state.current) return;
+  if (station.seed && state.upNext.length < STATION_LOW && !stationMore() && !state.upNext.length) {      // the station ran dry: start it over
+    station.used = new Set([station.seed]); stationMore();
+  }
   let id = state.upNext.shift();
   if (!id) id = nextId(state.order, state.current, { shuffle: state.shuffle, repeat: state.repeat, manual, played: state.played,
                                                      weight: (one) => shuffleWeight(habits[habitKey(state.byId.get(one))]) });
@@ -1213,8 +1220,8 @@ async function catalogue(kind) {
   if (kind !== "top" && $("fKind").value === "youtube" && !find.canCollect) return yt.search($("fQuery").value, find.limit);
   if (kind === "top" && find.topLang && LANGUAGE_CHARTS[find.topLang]) return languageChart(find.topLang);
   find.topNote = "";
-  if (kind !== "top" && $("fKind").value === "youtube") {
-    const r = await fetch("api/youtube?n=" + find.limit + "&q=" + encodeURIComponent($("fQuery").value), { cache: "no-store" }), data = await r.json();
+  if (kind !== "top" && ["youtube", "soundcloud"].includes($("fKind").value)) {
+    const r = await fetch("api/youtube?site=" + $("fKind").value + "&n=" + find.limit + "&q=" + encodeURIComponent($("fQuery").value), { cache: "no-store" }), data = await r.json();
     if (!r.ok) throw new Error(data.error || "no answer");
     return data;
   }
@@ -1293,7 +1300,9 @@ function findRow(song) {
     const by = document.createElement("button"); by.type = "button"; by.className = "by"; by.textContent = song.artist;
     by.title = "Search for songs by " + song.artist; by.onclick = () => searchArtist(song.artist); sub.append(by);
   }
-  const rest = [song.album, song.year, song.duration ? clock(song.duration) : "", song.views ? views(song.views) + " views" : ""].filter(Boolean).join(" · ");
+  const cloud = /soundcloud\.com/.test(song.url || "");
+  const rest = [song.album, song.year, song.duration ? clock(song.duration) : "", song.views ? views(song.views) + (cloud ? " plays" : " views") : "",
+                song.likes ? views(song.likes) + " likes" : "", song.comments ? views(song.comments) + " comments" : ""].filter(Boolean).join(" · ");
   if (rest) sub.append((song.artist ? " · " : "") + rest);
   if (song.official) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "Official"; title.append(t); }
   const st = document.createElement("div"); st.className = "state";
@@ -1308,6 +1317,11 @@ function findRow(song) {
       playSample(song);
     };
     row.append(b);
+  }
+  if (!song.preview && embedUrl(song.url || song.link)) {                    // no sample file: the site's own player in a small window
+    row.classList.add("playable"); row.onclick = (e) => { if (!e.target.closest("button, a, input, select")) listenTo(song); };
+    const b = document.createElement("button"); b.className = "icon"; b.setAttribute("aria-label", "Listen to " + song.title); b.title = "Listen"; b.innerHTML = svg("play");
+    b.onclick = () => listenTo(song); row.append(b);
   }
   const req = requestFor(song), have = inLibrary(song);
   const get = document.createElement("button");
@@ -1573,7 +1587,8 @@ function songInfo(song) {
   const img = $("inArt"); img.hidden = !song.art; if (song.art) img.src = song.art.replace("/200x200bb.", "/600x600bb.");
   $("inTitle").textContent = song.title; $("inArtist").textContent = song.artist || "Unknown artist";
   const facts = [["Album", song.album], ["Year", song.year], ["Genre", song.genre], ["Length", song.duration ? clock(song.duration) : ""],
-                 ["Views", song.views ? views(song.views) : ""], ["Channel", song.channel ? song.channel + (song.official ? " (official)" : "") : ""],
+                 [/soundcloud\.com/.test(song.url || "") ? "Plays" : "Views", song.views ? views(song.views) : ""], ["Likes", song.likes ? views(song.likes) : ""],
+                 ["Reposts", song.reposts ? views(song.reposts) : ""], ["Comments", song.comments ? views(song.comments) : ""], ["Channel", song.channel ? song.channel + (song.official ? " (official)" : "") : ""],
                  ["Store", song.country], ["In your library", inLibrary(song) ? "Yes" : "No"]].filter((f) => f[1]);
   $("inFacts").replaceChildren(...facts.map(([k, v]) => { const tr = document.createElement("tr"); const a = document.createElement("td"); a.textContent = k; const b = document.createElement("td"); b.textContent = v; tr.append(a, b); return tr; }));
   const link = song.link || song.url || "";
@@ -1581,9 +1596,60 @@ function songInfo(song) {
   if (link) $("inOpen").href = link;
   $("inOpen").textContent = /youtube|youtu\.be/.test(link) ? "Open on YouTube" : /apple\.com/.test(link) ? "Open in Apple Music" : "Open in a new tab";
   $("inYt").classList.toggle("hide", !find.canCollect || /youtube/.test(link));
+  $("inListen").classList.toggle("hide", !embedUrl(link)); $("inLike").classList.toggle("hide", !find.canCollect);
   $("infoDialog").showModal();
 }
 $("inClose").onclick = () => $("infoDialog").close();
+$("inListen").onclick = () => { $("infoDialog").close(); listenTo(find.info); };
+$("inLike").onclick = () => { $("infoDialog").close(); newSongsLike(find.info); };
+/** Play a found song with the player of the site it is on (YouTube, SoundCloud), in a small window. */
+function listenTo(song) {
+  const src = embedUrl(song.url || song.link); if (!src) return;
+  if (!player.paused) player.pause();
+  stopPreview();
+  find.info = song;
+  $("liTitle").textContent = song.title; $("liInfo").textContent = [song.artist, song.views ? views(song.views) + " plays" : "", song.likes ? views(song.likes) + " likes" : ""].filter(Boolean).join(" · ");
+  $("liGet").classList.toggle("hide", !find.canCollect && source !== drive);
+  $("liFrame").src = src; $("listenDialog").showModal();
+}
+$("listenDialog").addEventListener("close", () => { $("liFrame").src = "about:blank"; });
+$("liClose").onclick = () => $("listenDialog").close();
+$("liGet").onclick = () => { ask(find.info); $("listenDialog").close(); };
+/** New songs like one song, from the site's own station (the PC asks YouTube or SoundCloud). Shown as results to listen to and get. */
+async function newSongsLike(song) {
+  if (!$("findDialog").open) { $("findDialog").showModal(); pollRequests(); }
+  find.tab = "search"; find.results = []; renderFind();
+  $("fStatus").textContent = `Looking for songs like ${song.title}…`;
+  try {
+    const link = song.url || song.source || song.link || "";
+    const r = await fetch("api/station?url=" + encodeURIComponent(/youtu|soundcloud/.test(link) ? link : "") + "&q=" + encodeURIComponent(`${song.artist || ""} ${song.title}`.trim()), { cache: "no-store" });
+    const data = await r.json(); if (!r.ok) throw new Error(data.error || "no answer");
+    find.results = data; find.tab = "search"; renderFind();
+    $("fStatus").textContent = data.length ? `${data.length} songs like ${song.title}. ▶ listens, Get adds one to your library.` : "No station for this song.";
+  } catch (e) { $("fStatus").textContent = "Could not get songs like this: " + e.message; }
+}
+
+// ---------- station: an endless queue of songs like one song, from your own library ----------
+const station = { seed: null, used: new Set() };
+const STATION_LOW = 3;                  // fewer songs than this left in the queue: more are added
+function stationMore() {
+  const seed = station.seed && state.byId.get(station.seed); if (!seed) { station.seed = null; return 0; }
+  const ids = stationFrom(seed, state.all, { skip: station.used, weight: (s) => shuffleWeight(habits[habitKey(s)]) });
+  for (const id of ids) station.used.add(id);
+  state.upNext.push(...ids); updateQueueBadge();
+  return ids.length;
+}
+function startStation(song) {
+  station.seed = song.id; station.used = new Set([song.id]); state.upNext = [];
+  const n = stationMore();
+  if (!n) { station.seed = null; toast("Nothing in your library is like this song yet"); return; }
+  if (state.current !== song.id) playSong(song.id);
+  toast(`Station from ${song.title}: songs like it play next`);
+}
+function stopStation(quiet) { if (!station.seed) return; station.seed = null; if (!quiet) toast("Station stopped"); renderQueue(); }
+$("sdStation").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) { if (station.seed === s.id) stopStation(); else startStation(s); } };
+$("sdStationNew").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) newSongsLike(s); };
+$("quStationStop").onclick = () => stopStation();
 $("inArtist").onclick = () => { $("infoDialog").close(); searchArtist(find.info.artist); };
 $("inCopy").onclick = async () => {
   const link = find.info.link || find.info.url;
@@ -1806,15 +1872,32 @@ function swipeSong(dir, box) {
   }, 160);
   return true;
 }
+// Pulling a window down closes it only when that is clearly meant:
+//  - a pull that starts on the window's top strip (handle and title) always may close;
+//  - a pull that starts on a list may close only if nothing in the window can scroll, or the list has rested at its top for a
+//    moment; a swipe that has just scrolled the list to its top only stops there. Such a pull also has to go further.
+const PULL_ZONE_PX = 76, PULL_REST_MS = 900, PULL_FAR = 1.7;
+let lastScroll = 0;
+document.addEventListener("scroll", () => { lastScroll = Date.now(); }, { capture: true, passive: true });
 function dialogAtTop(target, dlg) {
   for (let el = target; el && el !== dlg.parentElement; el = el.parentElement) if (el.scrollTop > 0) return false;
   return true;
+}
+/** 0: this touch may not close the window; 1: it may; PULL_FAR: it may, with a longer pull. */
+function pullToClose(e, dlg) {
+  if (!dialogAtTop(e.target, dlg)) return 0;
+  if (e.touches[0].clientY - dlg.getBoundingClientRect().top <= PULL_ZONE_PX) return 1;
+  let scrolls = false;
+  for (let el = e.target; el && el !== dlg.parentElement; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY)) scrolls = true;
+  if (!scrolls) return 1;
+  return Date.now() - lastScroll > PULL_REST_MS ? PULL_FAR : 0;
 }
 document.addEventListener("touchstart", (e) => {
   const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
   swipe = { n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
             zone: dlg ? "dialog" : t.closest?.("#player") ? "player" : t.closest?.("#scroller, #banner") ? "list" : "",
-            dlg: dlg && dialogAtTop(t, dlg) ? dlg : null, inside: !$("banner").classList.contains("hide"), listTop: scroller.scrollTop <= 0,
+            dlg: dlg && pullToClose(e, dlg) ? dlg : null, far: dlg ? pullToClose(e, dlg) || 1 : 1,
+            inside: !$("banner").classList.contains("hide"), listTop: scroller.scrollTop <= 0 && Date.now() - lastScroll > PULL_REST_MS,
             box: $("player").querySelector(".now") };
   clearTimeout(swipe.press);
   const row = !dlg && e.touches.length === 1 && !state.selecting && t.closest?.("#rows .row");
@@ -1856,7 +1939,7 @@ function touchDone() {
     else { swipe.box.style.transition = "transform .2s, opacity .2s"; swipe.box.style.transform = ""; swipe.box.style.opacity = ""; }
   }
   if (swipe.dlg && swipe.dy !== undefined) {
-    const dlg = swipe.dlg, close = swipe.dy > CLOSE_PX;
+    const dlg = swipe.dlg, close = swipe.dy > CLOSE_PX * swipe.far;
     dlg.style.transition = "transform .18s, opacity .18s";
     if (close) { dlg.style.transform = "translateY(60%)"; dlg.style.opacity = "0"; setTimeout(() => { dlg.closeNow(); dlg.style.transition = dlg.style.transform = dlg.style.opacity = ""; }, calm() ? 0 : 170); }
     else { dlg.style.transform = ""; dlg.style.opacity = ""; }
@@ -2091,10 +2174,12 @@ function renderQueue() {
   $("quInfo").textContent = rows.length ? "These play before the rest of the list. ↑ moves a song up." :
     "Empty. Use Play next or Add to play queue in a song's menu." + (nextUp ? ` Next in the list: ${nextUp.title}.` : "");
   $("quClear").disabled = !rows.length;
+  const seed = station.seed && state.byId.get(station.seed);
+  $("quStation").classList.toggle("hide", !seed); if (seed) $("quStationText").textContent = `Station from ${seed.title}: more songs like it are added as these play.`;
 }
 $("queueBtn").onclick = () => { renderQueue(); $("queueDialog").showModal(); };
 $("quClose").onclick = () => $("queueDialog").close();
-$("quClear").onclick = () => { state.upNext = []; updateQueueBadge(); };
+$("quClear").onclick = () => { state.upNext = []; stopStation(true); updateQueueBadge(); };
 
 // ---------- select several songs ----------
 function setSelecting(on) {

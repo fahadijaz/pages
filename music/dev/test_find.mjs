@@ -38,4 +38,10 @@ assert.ok(isActive({ state: "queued" }) && !isActive({ state: "done" }));
   assert.equal(placeName("r:nordic"), "Nordics"); assert.equal(placeName("pk"), "Pakistan"); assert.equal(placeName("zz"), "ZZ");
   assert.ok(REGIONS["r:southasia"].countries.includes("pk"));
 }
+{
+  const { embedUrl } = await import("../find.js");
+  assert.equal(embedUrl("https://www.youtube.com/watch?v=abc12345&list=x"), "https://www.youtube-nocookie.com/embed/abc12345?autoplay=1&playsinline=1");
+  assert.ok(embedUrl("https://soundcloud.com/kashi/sham?in=a").startsWith("https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Fkashi%2Fsham&auto_play=true"));
+  assert.equal(embedUrl("https://music.apple.com/x"), ""); assert.equal(embedUrl(""), "");
+}
 console.log("find: all checks passed");

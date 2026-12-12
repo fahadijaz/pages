@@ -132,6 +132,7 @@
 
 <dialog id="queueDialog">
   <h2>Up next</h2>
+  <p id="quStation" class="status hide"><span id="quStationText"></span> <button id="quStationStop" class="link">Stop the station</button></p>
   <p id="quInfo" class="dim"></p>
   <div id="quList" class="flist" tabindex="0" role="region" aria-label="Up next"></div>
   <div class="actions"><button id="quClear" class="danger">Clear</button><button id="quClose">Close</button></div>
@@ -142,8 +143,15 @@
   <table class="keys"><tbody id="inFacts"></tbody></table>
   <div class="copyrow"><code id="inLink"></code></div>
   <div class="bar wrap"><a id="inOpen" class="btn" target="_blank" rel="noopener">Open in a new tab</a><button id="inCopy">Copy link</button>
-    <button id="inYt">Search on YouTube</button></div>
+    <button id="inYt">Search on YouTube</button><button id="inListen" class="hide">Listen</button><button id="inLike" class="hide">More like this</button></div>
   <div class="actions"><button id="inClose">Close</button></div>
+</dialog>
+
+<dialog id="listenDialog">
+  <h2 id="liTitle"></h2>
+  <p class="dim" id="liInfo"></p>
+  <iframe id="liFrame" title="Player of the site the song is on" allow="autoplay; encrypted-media" loading="lazy"></iframe>
+  <div class="actions"><button id="liGet" class="primary">Get</button><button id="liClose">Close</button></div>
 </dialog>
 
 <dialog id="lookDialog">
@@ -211,6 +219,8 @@
     <button id="sdNext" class="big">Play next</button>
     <button id="sdQueue" class="big">Add to play queue</button>
     <button id="sdAddTo" class="big">Add to playlist</button>
+    <button id="sdStation" class="big">Start a station from this song</button>
+    <button id="sdStationNew" class="big hide">Find new songs like this</button>
     <button id="sdArtist" class="big">This artist</button>
     <button id="sdReveal" class="big hide">Show in folder</button>
     <button id="sdSource" class="big hide">Open where it came from</button>

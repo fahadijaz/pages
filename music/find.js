@@ -110,6 +110,13 @@ export function stateLabel(r) {
   return { sent: "Sent to your PC", waiting: "Waiting for your PC", queued: "Waiting", searching: "Searching…", tagging: "Cover and tags…", done: "Added to library",
            have: "Already in your library", failed: "Failed" + (r.error ? ": " + r.error : "") }[r.state] || r.state;
 }
+/** The address that plays a YouTube or SoundCloud link inside a small frame, or "" for other links. */
+export function embedUrl(url) {
+  const yt = /(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/)([\w-]{6,})/.exec(url || "");
+  if (yt) return `https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1&playsinline=1`;
+  if (/^https?:\/\/(?:www\.|m\.)?soundcloud\.com\/[\w-]+\/[\w-]+/.test(url || "")) return `https://w.soundcloud.com/player/?url=${encodeURIComponent(url.split("?")[0])}&auto_play=true&visual=true&show_comments=false`;
+  return "";
+}
 /** What to do about a failed request, and when the PC tries it again by itself. */
 export function failedHelp(r, now = Date.now()) {
   if (r.state !== "failed") return r.state === "searching" && r.note ? r.note : "";

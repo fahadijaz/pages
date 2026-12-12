@@ -89,6 +89,36 @@ export function view(all, o = {}) {
  * @param {{shuffle:boolean, repeat:"off"|"all"|"one", manual:boolean, played:Set<string>, random?:()=>number}} opt
  * @returns {string|null}     Next id, or null to stop.
  */
+// ---------- station: songs like one song, from the library ----------
+export const STATION_BATCH = 25;
+/** How alike two songs are (0 = nothing in common). Same language and genre count most; the same artist helps but must not take over. */
+export function likeness(seed, s) {
+  const langs = new Set(seed.langs || (seed.lang ? [seed.lang] : []));
+  let n = 0;
+  if ((s.langs || (s.lang ? [s.lang] : [])).some((l) => langs.has(l))) n += 3;
+  if (seed.genre && s.genre && fold(seed.genre) === fold(s.genre)) n += 3;
+  if (seed.artist && fold(seed.artist) === fold(s.artist)) n += 2;
+  if (seed.album && s.album && fold(seed.album) === fold(s.album)) n += 1;
+  const a = Number(seed.year), b = Number(s.year);
+  if (a && b) n += Math.abs(a - b) <= 3 ? 2 : Math.abs(a - b) <= 8 ? 1 : 0;
+  return n;
+}
+/** Ids for a station that starts from `seed`: the most alike songs first, a little luck mixed in, never more than
+ *  `perArtist` by one artist, none from `skip`. `weight(song)` (listening habits) scales the score. */
+export function stationFrom(seed, songs, { n = STATION_BATCH, skip = new Set(), weight = () => 1, random = Math.random, perArtist = 3 } = {}) {
+  const scored = songs.filter((s) => s.id !== seed.id && !skip.has(s.id))
+    .map((s) => ({ s, score: (likeness(seed, s) + random() * 1.5) * weight(s) }))
+    .filter((x) => likeness(seed, x.s) > 0).sort((a, b) => b.score - a.score);
+  const out = [], by = new Map();
+  for (const { s } of scored) {
+    const k = fold(s.artist || ""), used = by.get(k) || 0;
+    if (used >= perArtist) continue;
+    by.set(k, used + 1); out.push(s.id);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
 // ---------- listening habits (kept on the device): what was finished, what was skipped, for how long ----------
 export const SKIP_BEFORE = 0.3;        // leaving a song before this share of it counts as a skip
 export const MIN_STARTS = 3;           // habits only count after this many starts

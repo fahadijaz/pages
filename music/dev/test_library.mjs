@@ -1,6 +1,6 @@
 // Run: node music/dev/test_library.mjs
 import assert from "node:assert/strict";
-import { listenEvent, shuffleWeight, weightedPick, listeningSummary, groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
+import { stationFrom, likeness, listenEvent, shuffleWeight, weightedPick, listeningSummary, groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
 
 const S = (id, title, artist, extra = {}) => ({ id, title, artist, album: "", added: 0, plays: 0, fav: false, ...extra });
 const all = [S("1", "Blå Øyne", "Åse", { added: 3 }), S("2", "Firestone", "Kygo", { added: 5, fav: true, plays: 4 }), S("3", "Alone", "Alan Walker", { added: 1, plays: 9 })];
@@ -95,5 +95,23 @@ assert.deepEqual(listsFromFiles("x", songsA), []);
   const sum = listeningSummary(st, (k) => ({ artist: k.split("|")[0], title: k.split("|")[1] }));
   assert.equal(sum.seconds, 752); assert.deepEqual(sum.songs[0], ["b|y", 540]); assert.deepEqual(sum.artists, [["b", 540], ["a", 212]]); assert.deepEqual(sum.skipped, [["a|x", 3, 4]]);
   assert.equal(nextId(["1", "2", "3"], "1", { shuffle: true, repeat: "off", played: new Set(), weight: (id) => (id === "3" ? 1 : 0), random: () => 0.2 }), "3");
+}
+{
+  const lib = [
+    { id: "s", artist: "Kygo", title: "Firestone", lang: "English", genre: "Dance", year: "2014" },
+    { id: "a", artist: "Kygo", title: "Stole the Show", lang: "English", genre: "Dance", year: "2015" },
+    { id: "b", artist: "Avicii", title: "Wake Me Up", lang: "English", genre: "Dance", year: "2013" },
+    { id: "c", artist: "Atif", title: "Tere Bin", lang: "Hindi/Urdu", genre: "Pop", year: "1990" },
+    { id: "d", artist: "KYGO", title: "x1", lang: "English", genre: "Dance", year: "2016" },
+    { id: "e", artist: "Kygo", title: "x2", lang: "English", genre: "Dance", year: "2016" },
+    { id: "f", artist: "Kygo", title: "x3", lang: "English", genre: "Dance", year: "2016" },
+  ];
+  assert.equal(likeness(lib[0], lib[3]), 0); assert.ok(likeness(lib[0], lib[1]) > likeness(lib[0], lib[2]));
+  const st = stationFrom(lib[0], lib, { random: () => 0 });
+  assert.ok(!st.includes("s") && !st.includes("c"));                       // not the song itself, nothing unlike it
+  assert.equal(st.filter((id) => id !== "b").length, 3);                   // at most three by one artist, whatever the spelling
+  assert.ok(st.includes("b"));
+  assert.deepEqual(stationFrom(lib[0], lib, { random: () => 0, skip: new Set(["a", "b", "d", "e", "f"]) }), []);
+  assert.equal(stationFrom(lib[0], lib, { random: () => 0, weight: (s) => (s.id === "b" ? 5 : 1) })[0], "b");
 }
 console.log("library: all checks passed");
