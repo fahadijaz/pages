@@ -1,6 +1,6 @@
 // Run: node music/dev/test_library.mjs
 import assert from "node:assert/strict";
-import { stationFrom, likeness, listenEvent, shuffleWeight, weightedPick, listeningSummary, groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
+import { groupKeys, NO_LABEL, stationFrom, likeness, listenEvent, shuffleWeight, weightedPick, listeningSummary, groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
 
 const S = (id, title, artist, extra = {}) => ({ id, title, artist, album: "", added: 0, plays: 0, fav: false, ...extra });
 const all = [S("1", "Blå Øyne", "Åse", { added: 3 }), S("2", "Firestone", "Kygo", { added: 5, fav: true, plays: 4 }), S("3", "Alone", "Alan Walker", { added: 1, plays: 9 })];
@@ -113,5 +113,11 @@ assert.deepEqual(listsFromFiles("x", songsA), []);
   assert.ok(st.includes("b"));
   assert.deepEqual(stationFrom(lib[0], lib, { random: () => 0, skip: new Set(["a", "b", "d", "e", "f"]) }), []);
   assert.equal(stationFrom(lib[0], lib, { random: () => 0, weight: (s) => (s.id === "b" ? 5 : 1) })[0], "b");
+}
+{
+  const songs = [{ id: "1", title: "A", labels: ["Slow", "Sad"] }, { id: "2", title: "B", labels: ["slow"] }, { id: "3", title: "C" }];
+  assert.deepEqual(groupsOf(songs, "labels").map((g) => [g.key, g.count]), [["Sad", 1], ["Slow", 2], [NO_LABEL, 1]]);
+  assert.deepEqual(view(songs, { group: { by: "labels", key: "SLOW" } }).map((s) => s.id).sort(), ["1", "2"]);
+  assert.deepEqual(groupKeys(songs[2], "labels"), [NO_LABEL]);
 }
 console.log("library: all checks passed");

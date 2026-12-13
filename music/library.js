@@ -29,7 +29,13 @@ export function byArtist(song, artist) {
  *   playlist: song ids; shows those songs in that order (sort is ignored).
  */
 /** Ways to show the library as folders. */
-export const GROUPS = { artist: "Artists", album: "Albums", language: "Languages", genre: "Genres", folder: "Folders", year: "Years" };
+export const GROUPS = { artist: "Artists", album: "Albums", labels: "Labels", language: "Languages", genre: "Genres", folder: "Folders", year: "Years" };
+export const NO_LABEL = "No label";
+/** All folders a song is in: one for most groupings; one per label (or "No label") for labels. */
+export function groupKeys(song, by) {
+  if (by === "labels") return song.labels && song.labels.length ? song.labels : [NO_LABEL];
+  return [groupKey(song, by)];
+}
 /** The folder a song belongs to when grouped by `by`. */
 export function groupKey(song, by) {
   if (by === "artist") return song.artist || "Unknown artist";
@@ -37,17 +43,19 @@ export function groupKey(song, by) {
   if (by === "language") return (song.langs || [])[0] || "Unknown";
   if (by === "genre") return song.genre || "No genre";
   if (by === "year") return String(song.year || "").slice(0, 4) || "Unknown year";
+  if (by === "labels") return (song.labels || [])[0] || NO_LABEL;
   if (by === "folder") { const f = String(song.file || "").replace(/\\/g, "/"); return f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "Main folder"; }
   return "";
 }
 /** Folders of a song list: [{key, count, sample (first song)}], biggest first (years: newest first). */
 export function groupsOf(list, by) {
   const map = new Map();
-  for (const s of list) {
-    const k = groupKey(s, by), g = map.get(fold(k));          // "AURORA" and "Aurora" are one folder
+  for (const s of list) for (const k of groupKeys(s, by)) {    // a song with two labels is in two folders
+    const g = map.get(fold(k));                                 // "AURORA" and "Aurora" are one folder
     if (g) g.count++; else map.set(fold(k), { key: k, count: 1, sample: s });
   }
   const out = [...map.values()];
+  if (by === "labels") return out.sort((a, b) => (a.key === NO_LABEL) - (b.key === NO_LABEL) || fold(a.key).localeCompare(fold(b.key)));
   if (by === "year") return out.sort((a, b) => b.key.localeCompare(a.key));
   return out.sort((a, b) => b.count - a.count || fold(a.key).localeCompare(fold(b.key)));
 }
@@ -58,7 +66,7 @@ export function view(all, o = {}) {
     if (o.favOnly && !s.fav) return false;
     if (o.language && !(o.language === "?" ? !(s.langs || []).length : (s.langs || [])[0] === o.language)) return false;
     if (o.artist && !byArtist(s, o.artist)) return false;
-    if (o.group && fold(groupKey(s, o.group.by)) !== fold(o.group.key)) return false;
+    if (o.group && !groupKeys(s, o.group.by).some((k) => fold(k) === fold(o.group.key))) return false;
     if (!words.length) return true;
     const hay = fold(s.title + " " + s.artist + " " + s.album + " " + (s.langs || []).join(" "));
     return words.every((w) => hay.includes(w));

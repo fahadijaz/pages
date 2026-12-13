@@ -654,3 +654,6 @@ label.btn { display: inline-flex; align-items: center; min-height: var(--ctl); p
 .runRow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; padding: 8px 10px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 .runItem.failed .artist { color: var(--bad); } .runItem.copied .artist { color: var(--ok); } .runItem.skipped .artist { color: var(--dim); }
 .small { font-size: var(--fs-s); }
+#lbChips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+#lbChips button[aria-pressed="mixed"] { background: var(--accent-soft); color: var(--accent); }
+#lbChips { gap: 8px; margin: 8px 0; }

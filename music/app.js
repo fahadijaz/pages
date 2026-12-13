@@ -3,6 +3,7 @@
 // is served by the desktop app's local server (it answers "api/info").
 import { songs as songStore, covers, audio as audioStore, settings, space, protect } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
+import { groupKeys } from "./library.js";
 import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
 import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
@@ -119,6 +120,7 @@ const local = {
     if ("fav" in change) song.fav = change.fav;
     if (change.played) { song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now(); }
     if ("lang" in change) { if (change.lang) song.lang = change.lang; else delete song.lang; }
+    if ("labels" in change) song.labels = change.labels;
     await songStore.put(song);
   },
   async remove(song) { await Promise.all([audioStore.remove(song.id), covers.remove(song.id), songStore.remove(song.id)]); },
@@ -229,7 +231,7 @@ const drive = {
                   year: m?.year || "", genre: m?.genre || "", duration: m?.duration || 0, size: f.size, ext: f.name.split(".").pop().toLowerCase(),
                   added: m?.added || f.modified, fav: !!m?.fav, plays: m?.plays || 0, lastPlayed: m?.lastPlayed || 0,
                   lang: m?.lang || "", indexed: !!m, views: m?.views || 0, uploaded: m?.uploaded || "", source: m?.source || "",
-                  lufs: typeof m?.lufs === "number" ? m.lufs : null };
+                  lufs: typeof m?.lufs === "number" ? m.lufs : null, labels: m?.labels || [] };
       if (m) { s.langs = m.langs || []; s.langSource = m.langSource || ""; }
       const o = this.overlay[f.file];
       if (o) {                                // a change sent from here that the PC has not taken in yet
@@ -238,6 +240,7 @@ const drive = {
           if (m && (m.lang || "") === o.lang) { delete o.lang; overlayChanged = true; }
           else { s.lang = o.lang; delete s.langs; s.indexed = false; }
         }
+        if ("labels" in o) { if (m && JSON.stringify(m.labels || []) === JSON.stringify(o.labels)) { delete o.labels; overlayChanged = true; } else s.labels = o.labels; }
         if (!Object.keys(o).length) delete this.overlay[f.file];
       }
       return s;
@@ -295,8 +298,11 @@ const drive = {
     if ("fav" in ch) { song.fav = ch.fav; msg.fav = ch.fav; }
     if ("lang" in ch) { song.lang = ch.lang || ""; msg.lang = ch.lang || ""; delete song.langs; song.indexed = false; }
     if (ch.played) { song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now(); msg.played = true; }
-    if ("fav" in ch || "lang" in ch) {
+    if ("labels" in ch) { song.labels = ch.labels; msg.labels = ch.labels; }
+    if (ch.artistLabels) msg.artistLabels = ch.artistLabels;
+    if ("fav" in ch || "lang" in ch || "labels" in ch) {
       const o = this.overlay[song.file] || (this.overlay[song.file] = {});
+      if ("labels" in ch) o.labels = ch.labels;
       if ("fav" in ch) o.fav = ch.fav;
       if ("lang" in ch) o.lang = ch.lang || "";
       await settings.set("driveOverlay", this.overlay);
@@ -461,7 +467,7 @@ $("fhAll").onclick = () => {
   if (state.sort === "plays" || state.sort === "played") { state.sort = "added"; $("sort").value = "added"; }
   setModeIcons(); refresh(false);
 };
-const GROUP_ONE = { artist: "Artist", album: "Album", language: "Language", genre: "Genre", folder: "Folder", year: "Year" };
+const GROUP_ONE = { labels: "Label", artist: "Artist", album: "Album", language: "Language", genre: "Genre", folder: "Folder", year: "Year" };
 /** The filters in use, as chips that remove them: nothing is ever filtered without saying so. */
 function renderChips(pl) {
   const chips = [];
@@ -522,7 +528,7 @@ function coverInto(cover, song) {
   });
 }
 /** Ids of the shown songs inside one folder. */
-const folderIds = (key) => state.shown.filter((s) => fold(groupKey(s, state.groupBy)) === fold(key)).map((s) => s.id);
+const folderIds = (key) => state.shown.filter((s) => groupKeys(s, state.groupBy).some((k) => fold(k) === fold(key))).map((s) => s.id);
 function folderTile(g) {
   const el = document.createElement("div"); el.className = "row tile folder"; el.dataset.id = "g:" + g.key; el.dataset.group = g.key;
   el.tabIndex = 0; el.setAttribute("role", "button");
@@ -927,6 +933,46 @@ $("sdCover").onclick = () => { const s = state.byId.get(state.menuFor); $("songD
   $("npCover").addEventListener("pointermove", (e) => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > SWIPE_START) clearTimeout(t); });
   for (const ev of ["pointerup", "pointerleave", "pointercancel"]) $("npCover").addEventListener(ev, () => clearTimeout(t));
 }
+// ---------- labels: own folders such as Slow, Sad, Wedding, Punjabi · Pakistan ----------
+const lb = { ids: [], extra: [] };
+const allLabels = () => [...new Map([...state.all.flatMap((s) => s.labels || []), ...lb.extra].map((l) => [fold(l), l])).values()].sort((a, b) => fold(a).localeCompare(fold(b)));
+function openLabels(ids) {
+  lb.ids = ids.filter((id) => state.byId.has(id)); lb.extra = []; if (!lb.ids.length) return;
+  const one = lb.ids.length === 1 ? state.byId.get(lb.ids[0]) : null;
+  $("lbFor").textContent = one ? `${one.title}${one.artist ? " · " + one.artist : ""}` : `${lb.ids.length} songs`;
+  $("lbRuleRow").classList.toggle("hide", !(one && one.artist)); $("lbRule").checked = false;
+  if (one && one.artist) $("lbRuleText").textContent = `Give the labels I tick now to everything by ${one.artist}, now and later`;
+  $("lbNew").value = ""; renderLabels(); $("labelDialog").showModal();
+}
+function renderLabels() {
+  const songs = lb.ids.map((id) => state.byId.get(id)).filter(Boolean);
+  $("lbChips").replaceChildren(...allLabels().map((l) => {
+    const n = songs.filter((s) => (s.labels || []).some((x) => fold(x) === fold(l))).length;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = l;
+    b.setAttribute("aria-pressed", n === songs.length ? "true" : n ? "mixed" : "false");
+    b.onclick = () => setLabel(l, n !== songs.length); return b;
+  }));
+}
+/** Give (on) or take (off) one label for the songs in the window. */
+async function setLabel(label, on) {
+  const songs = lb.ids.map((id) => state.byId.get(id)).filter(Boolean);
+  for (const s of songs) {
+    const now = (s.labels || []).filter((x) => fold(x) !== fold(label)), next = on ? [...now, label] : now;
+    await change(s, { labels: next }); s.labels = next;
+  }
+  const one = songs.length === 1 ? songs[0] : null;
+  if (one && one.artist && $("lbRule").checked) {                 // the same for everything by the artist, now and later
+    const labels = one.labels;
+    if (source === desktop) await postJson("api/labels/rule", { artist: one.artist, labels });
+    else if (source === drive) await source.change(one, { artistLabels: { artist: one.artist, labels } });
+    for (const s of state.all) if (fold(s.artist) === fold(one.artist) && s !== one) { const l = [...new Set([...(s.labels || []), ...labels])]; if (source === local) await change(s, { labels: l }); s.labels = l; }
+  }
+  renderLabels(); refresh(false);
+}
+$("lbAdd").onclick = () => { const l = $("lbNew").value.trim().replace(/\s+/g, " ").slice(0, 40); if (!l) return; lb.extra.push(l); $("lbNew").value = ""; setLabel(l, true); };
+$("lbNew").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("lbAdd").click(); } });
+$("sdLabels").onclick = () => { const id = state.menuFor; $("songDialog").close(); openLabels([id]); };
+$("selLabel").onclick = () => { const ids = pickedIds(); openLabels(ids); };
 $("sdEdit").onclick = () => {
   const song = state.byId.get(state.menuFor); $("songDialog").close(); if (!song) return;
   for (const [id, k] of [["edArtist", "artist"], ["edTitle", "title"], ["edAlbum", "album"], ["edYear", "year"], ["edGenre", "genre"]]) $(id).value = song[k] || "";
@@ -2589,7 +2635,7 @@ function togglePick(id, on) {
 function renderSel() {
   const n = state.picked.size;
   $("selN").textContent = `${n} selected`;
-  for (const id of ["selNext", "selQueue", "selList", "selKeep"]) $(id).disabled = !n;
+  for (const id of ["selNext", "selQueue", "selList", "selKeep", "selLabel"]) $(id).disabled = !n;
   clearTimeout(selIdle);                                        // nothing ticked for a while: selecting is over
   if (state.selecting && !n) selIdle = setTimeout(() => setSelecting(false), SELECT_IDLE_MS);
 }
