@@ -13,6 +13,7 @@ import { rankLists, noteUse } from "./playback.js";
 import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
 import { TAP_GUARD_MS, tapCounts, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
+import * as People from "./people.js";
 import { stationFrom, ALPHA_SORTS, LETTERS_FROM, letterIndex, LIST_ICONS, cleanIcon } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
@@ -154,7 +155,7 @@ const desktop = {
   },
   async saveLists(list) {
     const r = await fetch("api/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
-                                             body: JSON.stringify({ playlists: listsToFiles(list, state.all) }) });
+                                             body: JSON.stringify({ playlists: listsToFiles(list, state.all), profile: people.me?.id || "" }) });
     if (!r.ok) throw new Error("not saved");
   },
 };
@@ -443,7 +444,7 @@ function refresh(recount = true) {
   if (state.playlistId && !pl) state.playlistId = "";
   if (!GROUPS[state.groupBy]) { state.groupBy = ""; state.group = null; }
   const inFolder = state.groupBy && state.group !== null;
-  state.shown = view(state.all, { query: state.query, sort: state.sort, favOnly: state.favOnly, language: state.language,
+  state.shown = view(visibleSongs(), { query: state.query, sort: state.sort, favOnly: !!state.favOnly, isFav: favFilterTest(), language: state.language,
                                   artist: state.artist, playlist: pl ? pl.ids : null, group: inFolder ? { by: state.groupBy, key: state.group } : null });
   // Songs and Long are tabs. A search in Songs looks through everything, so a lecture is found by typing its name.
   if (!pl) state.shown = state.shown.filter((s) => (state.kind === "long" ? kindNow(s) !== "song" : !!state.query || kindNow(s) === "song"));
@@ -474,7 +475,7 @@ function refresh(recount = true) {
   updateCount();
 }
 $("fhAll").onclick = () => {
-  state.language = ""; $("langFilter").value = ""; state.favOnly = false; state.artist = ""; state.playlistId = "";
+  state.language = ""; $("langFilter").value = ""; state.favOnly = ""; state.artist = ""; state.playlistId = "";
   if (state.sort === "plays" || state.sort === "played") { state.sort = "added"; $("sort").value = "added"; }
   setModeIcons(); refresh(false);
 };
@@ -488,7 +489,7 @@ function renderChips(pl) {
   };
   if (state.query) add(`“${state.query}”`, () => { state.query = ""; $("search").value = ""; });
   if (state.language) add(state.language === "?" ? "Unknown language" : state.language, () => { state.language = ""; $("langFilter").value = ""; });
-  if (state.favOnly) add("♥ Favourites", () => { state.favOnly = false; });
+  if (state.favOnly) add("♥ " + (people.me ? People.FAV_FILTERS[favFilterNow()] : "Favourites"), () => { state.favOnly = ""; setModeIcons(); });
   if (state.sort === "plays" || state.sort === "played") add("Only played songs", () => { state.sort = "added"; $("sort").value = "added"; });
   if (chips.length) { const lead = document.createElement("span"); lead.textContent = `Showing ${state.shown.length} of ${state.all.length}:`; chips.unshift(lead); }
   $("chips").replaceChildren(...chips); $("chips").classList.toggle("hide", !chips.length);
@@ -612,8 +613,9 @@ function rowFor(song, i) {
     dur.textContent = `${Math.max(1, Math.round((at.d - at.t) / 60))} min left`;
   }
   const fav = document.createElement("button");
-  fav.className = "icon fav"; fav.dataset.act = "fav"; fav.setAttribute("aria-pressed", String(!!song.fav));
-  fav.setAttribute("aria-label", song.fav ? "Remove from favourites" : "Add to favourites"); fav.innerHTML = svg(song.fav ? "heart" : "heartOff");
+  const on = favOf(song);
+  fav.className = "icon fav"; fav.dataset.act = "fav"; fav.setAttribute("aria-pressed", String(on));
+  fav.setAttribute("aria-label", on ? "Remove from favourites" : "Add to favourites"); fav.innerHTML = svg(on ? "heart" : "heartOff");
   const more = document.createElement("button");
   more.className = "icon"; more.dataset.act = "more"; more.setAttribute("aria-label", "More for " + song.title); more.innerHTML = svg("more");
   const add = document.createElement("button");
@@ -660,6 +662,167 @@ rowsBox.addEventListener("click", (e) => {
   else if (act === "artist") openArtist(song.artist);
   else tapPlay(song.id);
 });
+// ---------- people: who is listening (profiles), my hearts, hidden songs, asking to delete ----------
+const people = { list: [], policy: People.DEFAULT_POLICY, admin: false, me: null, fav: new Set(), hidden: new Set(), mine: null,
+                 nameOf(id) { return this.list.find((p) => p.id === id)?.name || ""; } };
+const favFilterNow = () => (People.ownHearts(people.policy, people.me?.id) ? state.favOnly || "mine" : "all");
+const favFilterTest = () => { const f = favFilterNow(); return (s) => People.isFav(s, people.fav, f); };
+/** The name sent with requests and uploads for the PC's activity log: the person, and the device. */
+const whoBy = () => (people.me ? `${people.me.name} (${deviceName})` : deviceName);
+function favOf(song) { return People.ownHearts(people.policy, people.me?.id) ? people.fav.has(song.file) : !!song.fav; }
+function visibleSongs() { return people.me && people.hidden.size ? state.all.filter((s) => !people.hidden.has(s.file)) : state.all; }
+function useMine(mine) {
+  people.mine = mine; people.fav = new Set(mine?.fav || []); people.hidden = new Set(mine?.hidden || []);
+}
+async function profilesFile(name) {
+  const d = await api(); if (!drive.playerId) return null;
+  const f = await d.child(drive.playerId, name); return f ? d.json(f.id) : null;
+}
+/** Read who exists, the PC's rules and my own data. */
+async function loadPeople() {
+  if (source === local) { people.list = []; people.me = null; useMine(null); showWho(); return; }
+  const meId = (await settings.get("profile", null))?.id || "";
+  let got = null;
+  try {
+    if (source === desktop) got = await (await fetch("api/profiles?me=" + encodeURIComponent(meId), { cache: "no-store" })).json();
+    else {
+      const top = await profilesFile("profiles.json") || {};
+      let mine = null;
+      if (meId && drive.playerId) { const d = await api(), dir = await d.child(drive.playerId, "profiles", true); if (dir) { const f = await d.child(dir.id, meId + ".json"); if (f) mine = await d.json(f.id); } }
+      got = { ...top, mine, admin: false };
+    }
+  } catch (e) { got = null; }
+  const pending = await settings.get("profilePending", null);
+  people.list = got?.profiles || people.list; people.policy = { ...People.DEFAULT_POLICY, ...(got?.policy || {}) }; people.admin = !!got?.admin;
+  const kept = await settings.get("profile", null);
+  people.me = kept && (people.list.find((p) => p.id === kept.id) || (pending?.newProfile === kept.id ? kept : null)) || null;
+  if (kept && !people.me && got) await settings.set("profile", null);            // removed on the PC
+  if (people.me && pending?.newProfile === people.me.id && !people.list.some((p) => p.id === people.me.id)) people.list = [...people.list, people.me];
+  useMine(people.me ? People.mergeMine(got?.mine, pending?.profile === people.me.id ? pending : null) : null);
+  showWho();
+}
+function showWho() {
+  const chip = $("modeChip"); chip.querySelector(".who")?.remove();
+  if (people.me) { const w = document.createElement("span"); w.className = "who"; w.textContent = People.initialOf(people.me.name); w.style.background = people.me.colour || "var(--accent)"; w.title = people.me.name; chip.prepend(w); }
+}
+/** Send a change to my own data: shown at once, kept on the device until the PC has it. */
+async function sendMine(change) {
+  if (!people.me) { openWho(); return false; }
+  const next = People.applyMine(people.mine, change); useMine(next);
+  await settings.set("profilePending", { profile: people.me.id, data: next, at: Date.now() });
+  try {
+    if (source === desktop) {
+      const r = await fetch("api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "change", profile: people.me.id, ...change }) });
+      if (!r.ok) throw new Error((await r.json()).error || "not saved");
+      useMine((await r.json()).mine); await settings.set("profilePending", null);
+    } else await drive.drop([{ type: "change", profile: people.me.id, ...change }]);
+    return true;
+  } catch (e) { toast("Saved on this device; the PC gets it later (" + e.message + ")"); return true; }
+}
+function openWho() {
+  $("whoList").replaceChildren(...people.list.map((p) => {
+    const b = document.createElement("button"); b.className = "big whoPick"; b.type = "button";
+    const i = document.createElement("span"); i.className = "who"; i.textContent = People.initialOf(p.name); i.style.background = p.colour || "var(--accent)";
+    b.append(i, document.createTextNode(p.name)); b.setAttribute("aria-pressed", String(people.me?.id === p.id));
+    b.onclick = () => chooseWho(p); return b;
+  }));
+  $("whoNew").value = ""; $("whoStatus").textContent = "";
+  const canAdd = people.policy.allowNewProfiles || people.admin;
+  $("whoNew").closest(".line").classList.toggle("hide", !canAdd);
+  if (!$("whoDialog").open) $("whoDialog").showModal();
+}
+async function chooseWho(p) {
+  people.me = p; await settings.set("profile", p); try { localStorage.setItem("profileAsked", "1"); } catch (e) { /* this visit */ }
+  $("whoDialog").close(); await loadPeople(); refresh(false); renderSettings(); toast(`Hello ${p.name}`);
+}
+$("whoAdd").onclick = async () => {
+  const name = $("whoNew").value.trim(); if (!name) { $("whoNew").focus(); return; }
+  const id = People.newProfileId();
+  try {
+    let p = { id, name };
+    if (source === desktop) {
+      const r = await fetch("api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", id, name }) });
+      const got = await r.json(); if (!r.ok) throw new Error(got.error || "not saved"); p = got.profile;
+    } else {
+      await drive.drop([{ type: "change", profileNew: { id, name } }]);
+      await settings.set("profilePending", { profile: id, newProfile: id, data: { fav: [], hidden: [] }, at: Date.now() });
+    }
+    await chooseWho(p);
+  } catch (e) { $("whoStatus").textContent = e.message; }
+};
+$("whoNew").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("whoAdd").click(); } });
+$("whoLater").onclick = () => { try { localStorage.setItem("profileAsked", "1"); } catch (e) { /* this visit */ } $("whoDialog").close(); };
+$("whoChange").onclick = () => { $("setDialog").close(); openWho(); };
+// remove: hide for me, or ask the PC to delete
+let removing = [];
+function askRemove(ids) {
+  if (!people.me) { toast("Choose who is listening first"); openWho(); return; }
+  removing = ids.filter((id) => state.byId.has(id)); if (!removing.length) return;
+  $("rmWhat").textContent = removing.length === 1 ? `“${state.byId.get(removing[0]).title}”` : `${removing.length} songs`;
+  $("removeDialog").showModal();
+}
+async function removeAs(kind) {
+  $("removeDialog").close();
+  const songs = removing.map((id) => state.byId.get(id)).filter(Boolean); removing = [];
+  for (const s of songs) await sendMine(kind === "mark" ? { mark: { file: s.file, artist: s.artist, title: s.title } } : { hide: { file: s.file, on: true } });
+  refresh(false);
+  const what = songs.length === 1 ? songs[0].title : `${songs.length} songs`;
+  toast(kind === "mark" ? `${what}: hidden for you; the PC decides` : `${what}: hidden for you`, { label: "Undo", run: async () => {
+    for (const s of songs) await sendMine({ hide: { file: s.file, on: false } });
+    refresh(false);
+  } });
+}
+$("rmHide").onclick = () => removeAs("hide"); $("rmAsk").onclick = () => removeAs("mark"); $("rmCancel").onclick = () => $("removeDialog").close();
+$("selRemove").onclick = () => selDo((ids) => askRemove(ids));
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Delete" || e.key === "Backspace") && state.selecting && state.picked.size && source !== local && !e.target.matches("input, select, textarea") && !document.querySelector("dialog[open]")) {
+    e.preventDefault(); selDo((ids) => askRemove(ids));
+  }
+});
+function renderPeopleSettings() {
+  $("whoLine").classList.toggle("hide", source === local);
+  $("whoName").textContent = people.me ? people.me.name : "nobody chosen";
+  const files = [...people.hidden]; $("hiddenLine").classList.toggle("hide", !people.me || !files.length); $("hiddenN").textContent = String(files.length);
+  $("hiddenList").replaceChildren(...files.map((f) => {
+    const s = state.all.find((x) => x.file === f);
+    return rowOf(s ? s.title : f.split("/").pop(), s ? s.artist : "", [button("Show", async () => { await sendMine({ hide: { file: f, on: false } }); renderPeopleSettings(); refresh(false); }, "Show again")]);
+  }));
+  $("peopleBox").classList.toggle("hide", !(source === desktop && people.admin));
+  if (!people.admin) return;
+  $("polFav").value = people.policy.favourites; $("polLists").value = people.policy.playlists; $("polNew").checked = !!people.policy.allowNewProfiles;
+  $("pplList").replaceChildren(...people.list.map((p) => rowOf(p.name, p.id === people.me?.id ? "this device" : "", [
+    button("Rename", async () => { const n = prompt("New name", p.name); if (n) { await peopleAdmin({ action: "rename", id: p.id, name: n }); } }, "Rename " + p.name),
+    button("Remove", async () => { if (confirm(`Remove ${p.name}? Their own favourites and hidden songs go; shared playlists stay.`)) await peopleAdmin({ action: "remove", id: p.id }); }, "Remove " + p.name)])));
+  if (!people.list.length) $("pplList").textContent = "Nobody yet. Each device asks who is listening the first time.";
+}
+async function peopleAdmin(body) {
+  try { await postJson("api/profiles", body); } catch (e) { toast(e.message); }
+  await loadPeople(); renderPeopleSettings(); refresh(false);
+}
+$("hiddenShow").onclick = () => $("hiddenList").classList.toggle("hide");
+for (const [id, key] of [["polFav", "favourites"], ["polLists", "playlists"]]) $(id).onchange = () => peopleAdmin({ action: "policy", policy: { [key]: $(id).value } });
+$("polNew").onchange = () => peopleAdmin({ action: "policy", policy: { allowNewProfiles: $("polNew").checked } });
+// PC: songs marked for deletion, and the trash
+async function loadMarked() {
+  let d; try { d = await (await fetch("api/tools/deletions", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  tools.marked = d; renderTools();
+}
+async function markedDo(body) {
+  try { tools.marked = await postJson("api/tools/deletions", body); } catch (e) { toast(e.message); }
+  renderTools(); await reload(); refresh(false);
+}
+function renderMarked() {
+  const d = tools.marked || { marked: [], trash: [], keepDays: 30 };
+  $("tTrashDays").textContent = String(d.keepDays);
+  const when = (t) => (t || "").replace("T", " ").slice(0, 16);
+  $("tList").replaceChildren(...d.marked.map((m) => rowOf(m.title ? `${m.title} · ${m.artist}` : m.file, `${m.by} asked · ${when(m.at)}`, [
+    ...(m.id ? [button("▶", () => startFrom(m.id), "Listen")] : []),
+    button("Keep", () => markedDo({ action: "keep", file: m.file }), "Keep " + m.file),
+    Object.assign(button("Delete", () => markedDo({ action: "delete", file: m.file }), "Delete " + m.file), { className: "danger" })])));
+  if (!d.marked.length) $("tList").textContent = "Nothing marked.";
+  $("tTrash").replaceChildren(...d.trash.map((t) => rowOf(t.file.split("/").pop(), `deleted ${when(t.at)}`, [button("Restore", () => markedDo({ action: "restore", to: t.to }), "Restore " + t.file)])));
+  if (!d.trash.length) $("tTrash").textContent = "Empty.";
+}
 // ---------- tiles: ⋮ lays four large actions over the picture ----------
 const TILE_ACTS = [["tNext", "Play next", "next"], ["tQueue", "Add to queue", "queue"], ["tAdd", "Add to playlist", "plus"], ["tMenu", "More", "more"]];
 function closeTileActions() { document.querySelector(".tileActs")?.remove(); }
@@ -789,6 +952,13 @@ function openFolderRule(folder) {
 }
 
 // ---------- playlists ----------
+/** A new playlist: mine, shared as the PC's rules say. */
+function makeList(list, id, name) {
+  const out = playlists.create(list, id, name);
+  return people.me ? out.map((p) => (p.id === id ? { ...p, owner: people.me.id, share: People.newShare(people.policy) } : p)) : out;
+}
+const canSeeList = (pl) => People.canSee(pl, people.me?.id || "", people.admin);
+const canEditList = (pl) => People.canEdit(pl, people.me?.id || "", people.admin);
 async function saveLists(list) {
   state.lists = list;
   try { await source.saveLists(list); } catch (e) { toast("Playlists not saved: " + e.message); }
@@ -796,26 +966,42 @@ async function saveLists(list) {
 function renderLists() {
   const box = $("plList"); box.replaceChildren();
   if (!state.lists.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No playlists yet. Name one below."; box.append(p); }
-  for (const pl of state.lists) {
+  const seen = state.lists.filter(canSeeList), me = people.me?.id;
+  const groups = me ? [["Mine", seen.filter((p) => p.owner === me)], ["Shared", seen.filter((p) => p.owner !== me)]] : [["", seen]];
+  for (const [head, group] of groups) {
+  if (head && group.length) { const h = document.createElement("h3"); h.textContent = head; box.append(h); }
+  for (const pl of group) {
     const row = document.createElement("div"); row.className = "plRow";
-    const open = document.createElement("button"); open.textContent = `${pl.icon ? pl.icon + "  " : ""}${pl.name}  ·  ${pl.ids.length}`;
+    const open = document.createElement("button"); open.className = "plOpen";
+    const nm = document.createElement("b"); nm.textContent = `${pl.icon ? pl.icon + "  " : ""}${pl.name}`;
+    const cnt = document.createElement("small"); cnt.textContent = `${pl.ids.length} song${pl.ids.length === 1 ? "" : "s"}`;
+    open.append(nm, cnt);
     open.onclick = () => { $("listsDialog").close(); showPlaylist(pl.id); };
+    if (pl.owner && pl.owner !== people.me?.id) open.title = (people.nameOf(pl.owner) || "Someone") + "'s playlist";
     const more = document.createElement("button"); more.className = "icon"; more.innerHTML = svg("more"); more.setAttribute("aria-label", "More for " + pl.name);
     more.onclick = () => { $("listsDialog").close(); openPlaylistMenu(pl); };
     row.append(open, more); box.append(row);
+  }
   }
 }
 $("lists").onclick = () => { renderLists(); $("plName").value = ""; $("listsDialog").showModal(); };
 $("plClose").onclick = () => $("listsDialog").close();
 $("plCreate").onclick = async () => {
   const name = $("plName").value.trim(); if (!name) { $("plName").focus(); return; }
-  await saveLists(playlists.create(state.lists, newId(), name)); $("plName").value = ""; renderLists();
+  await saveLists(makeList(state.lists, newId(), name)); $("plName").value = ""; renderLists();
 };
 function openPlaylistMenu(pl) {
   state.menuList = pl.id; $("pdIcon").value = pl.icon || "";
   $("pdIcons").replaceChildren(...LIST_ICONS.map((ic) => { const b = document.createElement("button"); b.type = "button"; b.textContent = ic; b.setAttribute("aria-pressed", String(pl.icon === ic)); b.onclick = () => setListIcon(ic); return b; }));
   $("pdTitle").textContent = pl.name; $("pdName").value = pl.name;
   $("pdKeep").classList.toggle("hide", source !== drive);
+  const mineOrAdmin = people.admin || (people.me && (!pl.owner || pl.owner === people.me.id)), edit = canEditList(pl);
+  $("pdOwner").textContent = pl.owner ? (pl.owner === people.me?.id ? "Your playlist" : `${people.nameOf(pl.owner) || "Someone"}'s playlist`) + (pl.share ? " · " + People.SHARES[pl.share] : "") : "";
+  for (const id of ["pdName", "pdRename", "pdDelete", "pdIcon", "pdIconOff"]) $(id).disabled = !edit;
+  $("pdIcons").classList.toggle("hide", !edit);
+  $("pdShareLine").classList.toggle("hide", !(people.me && mineOrAdmin && pl.owner));
+  $("pdShare").replaceChildren(...People.sharesAllowed(people.policy).concat(pl.share && !People.sharesAllowed(people.policy).includes(pl.share) ? [pl.share] : [])
+    .map((v) => new Option(People.SHARES[v], v, false, v === (pl.share || "all"))));
   $("plDialog").showModal();
 }
 async function setListIcon(icon) {
@@ -824,6 +1010,7 @@ async function setListIcon(icon) {
   refresh(false);
 }
 $("pdIcon").onchange = () => setListIcon($("pdIcon").value);
+$("pdShare").onchange = async () => { await saveLists(state.lists.map((p) => (p.id === state.menuList ? { ...p, share: $("pdShare").value } : p))); toast(People.SHARES[$("pdShare").value]); };
 $("pdIconOff").onclick = () => setListIcon("");
 $("pdClose").onclick = () => $("plDialog").close();
 $("pdRename").onclick = async () => { await saveLists(playlists.rename(state.lists, state.menuList, $("pdName").value)); $("pdTitle").textContent = $("pdName").value.trim() || $("pdTitle").textContent; refresh(false); };
@@ -868,7 +1055,7 @@ function openQuick(ids) {
 function renderQuick() {
   const ids = state.addIds, q = fold($("qkSearch").value.trim());
   $("qkSearch").classList.toggle("hide", state.lists.length <= LIST_SEARCH_FROM);
-  $("qkList").replaceChildren(...rankLists(state.lists, listUse).map((id) => state.lists.find((p) => p.id === id)).filter((pl) => !q || fold(pl.name).includes(q)).map((pl) => {
+  $("qkList").replaceChildren(...rankLists(state.lists.filter((p) => canSeeList(p) && canEditList(p)), listUse).map((id) => state.lists.find((p) => p.id === id)).filter((pl) => !q || fold(pl.name).includes(q)).map((pl) => {
     const inIt = holds(pl, ids), some = !inIt && ids.some((id) => pl.ids.includes(id));
     const b = document.createElement("button"); b.type = "button"; b.className = "qkRow"; b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", inIt ? "true" : some ? "mixed" : "false");
     const art = document.createElement("span"); art.className = "qkArt"; const first = state.byId.get(pl.ids[0]);
@@ -887,7 +1074,7 @@ $("qkSearch").oninput = renderQuick;
 $("qkNew").onclick = () => { $("qkNewRow").classList.toggle("hide"); if (!$("qkNewRow").classList.contains("hide")) $("qkName").focus(); };
 async function quickCreate() {
   const name = $("qkName").value.trim(); if (!name) return;
-  const id = newId(); await saveLists(playlists.add(playlists.create(state.lists, id, name), id, state.addIds));
+  const id = newId(); await saveLists(playlists.add(makeList(state.lists, id, name), id, state.addIds));
   listUse = noteUse(listUse, id); settings.set("playlistUse", listUse);
   $("qkName").value = ""; $("qkNewRow").classList.add("hide"); renderQuick(); refresh(false); toast(`Added to ${name}`);
 }
@@ -896,7 +1083,7 @@ $("qkName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.prev
 $("qkDone").onclick = () => $("quickDialog").close();
 /** A long press on + adds to the playlist used last, without a window. */
 async function addToLast(ids) {
-  const last = rankLists(state.lists, listUse)[0];
+  const last = rankLists(state.lists.filter((p) => canSeeList(p) && canEditList(p)), listUse)[0];
   if (!last) { openQuick(ids); return; }
   const pl = state.lists.find((p) => p.id === last);
   if (holds(pl, ids)) { toast(`Already in ${pl.name}`); return; }
@@ -930,7 +1117,7 @@ function openAddTo(ids) {
     for (const id of rankLists(state.lists, listUse)) {
       const pl = state.lists.find((p) => p.id === id); if (q && !fold(pl.name).includes(q)) continue;
       const inIt = holds(pl, ids), b = document.createElement("button"); b.className = "big"; b.setAttribute("aria-pressed", String(inIt));
-      b.textContent = `${inIt ? "✓ " : ""}${pl.name}  ·  ${pl.ids.length}`; b.title = inIt ? "Tap to take out" : "Tap to add";
+      b.textContent = `${inIt ? "✓ " : ""}${pl.icon ? pl.icon + " " : ""}${pl.name} (${pl.ids.length} song${pl.ids.length === 1 ? "" : "s"})`; b.title = inIt ? "Tap to take out" : "Tap to add";
       b.onclick = async () => { $("addToDialog").close(); await toggleInList(id, ids); };
       box.append(b);
     }
@@ -943,18 +1130,26 @@ $("atClose").onclick = () => $("addToDialog").close();
 $("atCreate").onclick = async () => {
   const name = $("atName").value.trim(); if (!name) { $("atName").focus(); return; }
   const id = newId();
-  await saveLists(playlists.add(playlists.create(state.lists, id, name), id, state.addIds));
+  await saveLists(playlists.add(makeList(state.lists, id, name), id, state.addIds));
   $("addToDialog").close(); toast("Added to " + name); refresh(false);
 };
 
 // ---------- favourites and the song menu ----------
 function showNowFav() {
-  const song = state.byId.get(state.current), on = !!(song && song.fav);
+  const song = state.byId.get(state.current), on = !!(song && favOf(song));
   $("npFav").innerHTML = svg(on ? "heart" : "heartOff"); $("npFav").setAttribute("aria-pressed", String(on));
   $("npFav").setAttribute("aria-label", on ? "Remove from favourites" : "Add to favourites"); $("npFav").disabled = !song;
 }
 $("npFav").onclick = () => { const s = state.byId.get(state.current); if (s) toggleFav(s); };
 async function toggleFav(song) {            // shown at once; put back if it could not be saved
+  if (People.ownHearts(people.policy, people.me?.id)) {             // my own heart
+    await sendMine({ fav: { file: song.file, on: !people.fav.has(song.file) } }); draw(true); showNowFav();
+    if (state.favOnly) refresh(false);
+    return;
+  }
+  await toggleSharedFav(song);
+}
+async function toggleSharedFav(song) {
   const was = !!song.fav;
   song.fav = !was; draw(true); showNowFav();
   if (!(await change(song, { fav: !was }))) { song.fav = was; draw(true); showNowFav(); return; }
@@ -974,6 +1169,9 @@ function openSongMenu(song) {
   $("sdArtist").classList.toggle("hide", !song.artist || state.artist === song.artist);
   $("sdTake").classList.toggle("hide", !currentList());
   $("sdRemove").classList.toggle("hide", source !== local);
+  $("sdHide").classList.toggle("hide", source === local);
+  const both = People.ownHearts(people.policy, people.me?.id) && People.sharedHearts(people.policy, people.me?.id);
+  $("sdFavAll").classList.toggle("hide", !both); $("sdFavAll").textContent = song.fav ? "Not a favourite for everyone" : "Favourite for everyone";
   $("sdKeep").classList.toggle("hide", source !== drive);
   $("sdEdit").classList.toggle("hide", source !== desktop);
   $("sdReveal").classList.toggle("hide", !(source === desktop && tools.places));
@@ -1159,6 +1357,8 @@ $("ldSet").onclick = () => { const v = $("ldOther").value.trim(); if (v) setLang
 $("ldAuto").onclick = () => setLanguage(state.byId.get(state.menuFor), "");
 $("ldClose").onclick = () => $("langDialog").close();
 
+$("sdFavAll").onclick = async () => { const song = state.byId.get(state.menuFor); $("songDialog").close(); if (song) { await toggleSharedFav(song); toast(song.fav ? "Favourite for everyone" : "No longer a favourite for everyone"); } };
+$("sdHide").onclick = () => { const id = state.menuFor; $("songDialog").close(); askRemove([id]); };
 $("sdRemove").onclick = async () => {
   const id = state.menuFor, song = state.byId.get(id); $("songDialog").close();
   if (!song) return;
@@ -1510,7 +1710,7 @@ async function addFiles(fileList) {
     if (added && bar.value % 10 === 0) refresh();
   }
   adding = false; bar.hidden = true;
-  if (uploaded.length) drive.drop([{ type: "change", log: "uploaded", by: deviceName, files: uploaded }]).catch(() => {});   // for the PC's activity log
+  if (uploaded.length) drive.drop([{ type: "change", log: "uploaded", by: whoBy(), files: uploaded }]).catch(() => {});   // for the PC's activity log
   const parts = [`${added} added`]; if (skipped) parts.push(`${skipped} already here`); if (failed) parts.push(`${failed} could not be added (${lastError})`);
   $("addStatus").textContent = parts.join(" · ");
   if (source === drive && added) { parts.push("uploaded to Google Drive; your PC adds them to its library"); await reload(); } else refresh();
@@ -1581,14 +1781,14 @@ const requestsApi = {
   async add(song) {
     if (source === drive) {
       const r = { id: newId().replace(/-/g, "").slice(0, 16), artist: song.artist || "", title: song.title || "", album: song.album || "", again: !!song.again,
-                  ...(song.url ? { url: song.url } : {}), ...(song.kind && song.kind !== "song" ? { kind: song.kind } : {}), ...(song.hint ? { hint: song.hint } : {}), by: deviceName };
+                  ...(song.url ? { url: song.url } : {}), ...(song.kind && song.kind !== "song" ? { kind: song.kind } : {}), ...(song.hint ? { hint: song.hint } : {}), by: whoBy() };
       await drive.drop([r]);
       await settings.set("driveSent", [...await settings.get("driveSent", []), { ...r, state: "sent", added: new Date().toISOString() }]);
       return;
     }
     if (source === desktop) {
       const r = await fetch("api/requests", { method: "POST", headers: { "Content-Type": "application/json" },
-                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again, url: song.url, kind: song.kind, hint: song.hint, by: deviceName }) });
+                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again, url: song.url, kind: song.kind, hint: song.hint, by: whoBy() }) });
       if (!r.ok) throw new Error("the PC answered " + r.status);
       return;
     }
@@ -2063,7 +2263,7 @@ function refreshStation() {
 async function saveStation() {
   const seed = state.byId.get(station.seed); if (!seed) return;
   const id = newId(), name = `Station: ${seed.title}`;
-  await saveLists(playlists.add(playlists.create(state.lists, id, name), id, station.list));
+  await saveLists(playlists.add(makeList(state.lists, id, name), id, station.list));
   toast(`Saved as "${name}"`);
 }
 function openStationMenu() {
@@ -2198,7 +2398,11 @@ $("groupBy").onchange = () => {
 };
 $("sort").addEventListener("change", () => slideRows(0)); $("langFilter").addEventListener("change", () => slideRows(0));
 $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(false); };
-$("favOnly").onclick = () => { state.favOnly = !state.favOnly; setModeIcons(); scroller.scrollTop = 0; refresh(false); };
+$("favOnly").onclick = () => {
+  state.favOnly = People.nextFavFilter(state.favOnly || "", people.policy, people.me?.id || "") || "";
+  if (state.favOnly) toast(people.me ? People.FAV_FILTERS[favFilterNow()] : "Favourites");
+  setModeIcons(); scroller.scrollTop = 0; refresh(false);
+};
 $("langFilter").onchange = () => { state.language = $("langFilter").value; scroller.scrollTop = 0; refresh(false); };
 
 // ---------- choosers: a sheet of big options instead of a small drop-down ----------
@@ -2492,7 +2696,7 @@ rowsBox.addEventListener("contextmenu", (e) => { if (state.selecting) e.preventD
 // Double tap on the big cover: favourite, with a heart that pops.
 $("npCover").addEventListener("dblclick", () => {
   if (!panel.open || !state.current) return;
-  const song = state.byId.get(state.current); if (song && !song.fav) $("npFav").click();
+  const song = state.byId.get(state.current); if (song && !favOf(song)) $("npFav").click();
   const h = document.createElement("div"); h.className = "heartPop"; h.innerHTML = svg("heart"); $("player").append(h); setTimeout(() => h.remove(), 700);
 });
 
@@ -2590,7 +2794,7 @@ const viewKey = () => "view:" + (source === desktop ? "pc" : source === drive ? 
 async function restoreView() {
   viewMemory = await settings.get(viewKey(), {}) || {};
   state.query = viewMemory.query || ""; $("search").value = state.query;
-  state.language = viewMemory.language || ""; state.favOnly = !!viewMemory.favOnly;
+  state.language = viewMemory.language || ""; state.favOnly = viewMemory.favOnly === true ? "all" : typeof viewMemory.favOnly === "string" ? viewMemory.favOnly : "";
   state.kind = viewMemory.kind === "long" ? "long" : "song";
   state.artist = viewMemory.artist || ""; state.playlistId = viewMemory.playlistId || "";
   state.layout = viewMemory.layout === "grid" ? "grid" : "list"; state.groupBy = viewMemory.groupBy || ""; state.group = viewMemory.group ?? null;
@@ -2790,7 +2994,7 @@ scroller.addEventListener("blur", () => { if (sel.keys) { sel.keys = false; draw
 function setSelecting(on) {
   state.selecting = on; if (!on) state.picked.clear();
   $("selectBtn").setAttribute("aria-pressed", String(on));
-  $("selBar").classList.toggle("hide", !on); $("selKeep").classList.toggle("hide", source !== drive);
+  $("selBar").classList.toggle("hide", !on); $("selKeep").classList.toggle("hide", source !== drive); $("selRemove").classList.toggle("hide", source === local);
   renderSel(); draw(true);
 }
 function togglePick(id, on) {
@@ -2951,7 +3155,7 @@ document.addEventListener("keydown", (e) => {
   const act = {
     k: togglePlay, "+": () => setVolume(userVolume + 0.1), "=": () => setVolume(userVolume + 0.1), "-": () => setVolume(userVolume - 0.1),
     m: toggleMute, s: () => $("shuffle").click(), r: () => $("repeat").click(), y: () => $("lyricsBtn").click(), q: () => $("queueBtn").click(),
-    j: jumpToPlaying, f: () => { if (song) { toggleFav(song); toast(song.fav ? "Favourite" : "Not a favourite"); } }, a: () => { if (song) openArtist(song.artist); },
+    j: jumpToPlaying, f: () => { if (song) { toggleFav(song); toast(favOf(song) ? "Favourite" : "Not a favourite"); } }, a: () => { if (song) openArtist(song.artist); },
     "?": () => $("keysDialog").showModal(),
   }[e.key.toLowerCase()];
   if (act) { e.preventDefault(); act(); }
@@ -3062,8 +3266,8 @@ $("lyricsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") se
 player.addEventListener("timeupdate", () => followLyrics(false));
 
 // ---------- library tools on the PC: import, duplicates, low quality ----------
-const TOOL_TABS = { name: "tTabName", activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
-const TOOL_BOXES = { name: "tNameBox", activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
+const TOOL_TABS = { marked: "tTabMarked", name: "tTabName", activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
+const TOOL_BOXES = { marked: "tMarkedBox", name: "tNameBox", activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
 const CHECK_LABELS = { cover: "Cover", album: "Album", year: "Year", genre: "Genre", language: "Language", popularity: "Views", loudness: "Loudness", lyrics: "Lyrics" };
 const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
 const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
@@ -3080,6 +3284,7 @@ function toolsTab(tab) {
   for (const [t, box] of Object.entries(TOOL_BOXES)) $(box).classList.toggle("hide", tab !== t);
   if (tab === "activity") loadActivity();
   if (tab === "name") loadRec();
+  if (tab === "marked") loadMarked();
   if (tab === "dup") loadDups();
   if (tab === "follow") loadFollows();
   if (tab === "watch") loadWatched();
@@ -3294,7 +3499,7 @@ function renderLow() {
 function renderTools() {
   $("tFilters").classList.add("hide"); $("tGo").classList.add("hide");
   if (!(tools.job && tools.job.state === "running")) $("tStatus").textContent = "";
-  const draw = { name: renderNames, import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
+  const draw = { marked: renderMarked, name: renderNames, import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
   if (draw) draw(); else $("tList").replaceChildren();
 }
 function rowOf(title, sub, buttons = []) {
@@ -3313,6 +3518,7 @@ function button(label, onclick, aria) {
 tools.named = []; tools.namePick = new Set(); tools.rec = null;
 async function loadRec() {
   try { tools.rec = await (await fetch("api/tools/recognize", { cache: "no-store" })).json(); } catch (e) { tools.rec = null; }
+  if (tools.rec && !tools.rec.shazam) tools.rec = null;                 // not this PC: the tools answer "only on this PC"
   const on = tools.rec && Object.values(tools.rec).some((e) => e.on && e.ready);
   $("tNameState").textContent = on ? "" : "Switch song recognition on first: Settings → Set up → Song recognition.";
   $("tNameScan").disabled = !on;
@@ -3346,7 +3552,7 @@ $("tNameScan").onclick = async () => {
   } catch (e) { $("tStatus").textContent = e.message; }
 };
 function renderRec() {
-  const r = tools.rec; if (!r) return;
+  const r = tools.rec; if (!r || !r.shazam) return;
   $("recShazam").checked = r.shazam.on; $("recAcoust").checked = r.acoustid.on;
   $("recShazamWhy").textContent = r.shazam.ready ? "Ready." : r.shazam.why; $("recAcoustWhy").textContent = r.acoustid.ready ? "Ready." : r.acoustid.why;
   $("recKey").placeholder = r.acoustid.key ? "a key is saved" : "from acoustid.org → New application";
@@ -3369,7 +3575,7 @@ function listenStop() { heardNow.stream?.getTracks().forEach((t) => t.stop()); h
 async function listenStart() {
   heardNow.match = null;
   for (const id of ["lsFound", "lsGet", "lsAgain"]) $(id).classList.add("hide");
-  $("lsText").textContent = "Hold the device towards the music."; if (!$("listenDialog").open) $("listenDialog").showModal();
+  $("lsText").textContent = "Hold the device towards the music."; if (!$("heardDialog").open) $("heardDialog").showModal();
   let blob;
   try {
     heardNow.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
@@ -3382,12 +3588,12 @@ async function listenStart() {
     blob = new Blob(parts, { type: rec.mimeType || "audio/webm" });
   } catch (e) { listenStop(); $("lsText").textContent = "The microphone could not be used: " + e.message; $("lsAgain").classList.remove("hide"); return; }
   listenStop();
-  if (!$("listenDialog").open) return;
+  if (!$("heardDialog").open) return;
   try {
     if (source === drive) {
       const name = `heard-${Date.now()}.${blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm"}`;
       await drive.leaveClip(new File([blob], name, { type: blob.type }), name);
-      await drive.drop([{ type: "change", listen: name, by: deviceName }]);
+      await drive.drop([{ type: "change", listen: name, by: whoBy() }]);
       $("lsText").textContent = "Sent to your PC. It names the song and gets it; look under Requests in a moment."; $("lsAgain").classList.remove("hide"); return;
     }
     $("lsText").textContent = "Looking it up…";
@@ -3402,11 +3608,11 @@ async function listenStart() {
   } catch (e) { $("lsText").textContent = "Could not look it up: " + e.message; $("lsAgain").classList.remove("hide"); }
 }
 $("fListen").onclick = listenStart; $("lsAgain").onclick = listenStart;
-$("lsClose").onclick = () => $("listenDialog").close();
-$("listenDialog").addEventListener("close", listenStop);
+$("lsClose").onclick = () => $("heardDialog").close();
+$("heardDialog").addEventListener("close", listenStop);
 $("lsGet").onclick = async () => {
   const m = heardNow.match; if (!m) return;
-  try { await postJson("api/requests", { artist: m.artist, title: m.title, by: deviceName }); $("listenDialog").close(); toast(`Requested ${m.title}`); pollRequests(); }
+  try { await postJson("api/requests", { artist: m.artist, title: m.title, by: whoBy() }); $("heardDialog").close(); toast(`Requested ${m.title}`); pollRequests(); }
   catch (e) { $("lsText").textContent = e.message; }
 };
 // check songs: what is missing, and fix it
@@ -3779,8 +3985,9 @@ async function loadPlaying() {
 }
 function renderSettings() {
   const isPc = source === desktop;
-  $("recBox").classList.toggle("hide", source !== desktop); if (source === desktop) loadRec();
-  renderYt(); renderHabits(); renderPlaying(); renderInstall(); $("devName").value = deviceName;
+  const pcItself = source === desktop && people.admin;
+  $("recBox").classList.toggle("hide", !pcItself); if (pcItself) loadRec();
+  renderYt(); renderHabits(); renderPlaying(); renderInstall(); renderPeopleSettings(); $("devName").value = deviceName;
   renderKept();
   $("setPc").classList.toggle("hide", !isPc);
   $("setModes").classList.toggle("hide", isPc);
@@ -4043,8 +4250,11 @@ async function start() {
   showMode(); showNowFav();
   await restoreView();
   await reload();
+  await loadPeople();
   try { state.lists = await source.loadLists(); } catch (e) { state.lists = []; }
   refresh(false);
+  let asked = false; try { asked = !!localStorage.getItem("profileAsked"); } catch (e) { /* private mode */ }
+  if (source !== local && !people.me && !asked && (people.list.length || people.policy.allowNewProfiles)) openWho();
   if (viewMemory.scroll) requestAnimationFrame(() => { scroller.scrollTop = viewMemory.scroll; });
   setInterval(liveCheck, source === drive ? LIVE_MS.drive : LIVE_MS.desktop);
   if (sharedLink && (find.canCollect || source === drive)) {

@@ -79,6 +79,7 @@
   <button id="selAll">All</button><button id="selNone">None</button>
   <button id="selNext">Play next</button><button id="selQueue">Add to queue</button><button id="selLabel">Label…</button><button id="selList">Add to playlist</button>
   <button id="selKeep" class="hide">Keep on this device</button>
+  <button id="selRemove" class="hide danger">Remove…</button>
 </div>
 
 <footer id="player" class="idle">
@@ -247,6 +248,8 @@
     <button id="sdLabels" class="big">Labels…</button>
     <button id="sdTake" class="big hide">Remove from this playlist</button>
     <button id="sdKeep" class="big hide">Keep on this device</button>
+    <button id="sdFavAll" class="big hide">Favourite for everyone</button>
+    <button id="sdHide" class="big danger hide">Remove…</button>
     <button id="sdRemove" class="big danger">Remove from this browser</button>
   </div>
   <div class="actions"><button id="sdClose">Close</button></div>
@@ -290,10 +293,19 @@
       <label><input type="radio" name="size" value="large"> Large (car)</label></div>
   </fieldset>
   <fieldset class="look"><legend>This device</legend>
+    <div id="whoLine" class="line hide">Who is listening <b id="whoName"></b> <button id="whoChange">Change</button></div>
     <label class="line">Name <input id="devName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Dad's phone, Car"></label>
     <p class="dim">Sent with the songs you ask for or upload, so the PC can show who added what.</p>
     <div class="bar wrap"><button id="installBtn" class="primary hide">Install as an app</button></div>
+    <div id="hiddenLine" class="hide"><div class="line">Hidden songs <b id="hiddenN"></b> <button id="hiddenShow">Show again…</button></div><div id="hiddenList" class="flist hide"></div></div>
     <p id="installInfo" class="dim"></p>
+  </fieldset>
+  <fieldset id="peopleBox" class="look hide"><legend>People (this PC decides)</legend>
+    <p class="dim">Profiles keep each person's favourites and hidden songs apart. They are not passwords: anyone who can open the library can read all of it.</p>
+    <div id="pplList" class="flist"></div>
+    <label class="line">Favourites <select id="polFav"><option value="both">Everyone's and each person's own</option><option value="shared">Only everyone's</option><option value="private">Only each person's own</option></select></label>
+    <label class="line">Playlists <select id="polLists"><option value="both">Shared or private, as each owner chooses</option><option value="shared">Always shared</option><option value="private">Always private</option></select></label>
+    <label class="check"><input type="checkbox" id="polNew"> Devices may add new people</label>
   </fieldset>
   <fieldset class="look"><legend>Playing on this device</legend>
     <div class="group"><b>Continue where I stopped</b>
@@ -442,6 +454,7 @@
     <button id="tTabLow" role="tab">Low quality</button>
     <button id="tTabCheck" role="tab">Check songs</button>
     <button id="tTabName" role="tab">Name songs</button>
+    <button id="tTabMarked" role="tab">Marked for deletion</button>
     <button id="tTabCovers" role="tab">Covers</button>
     <button id="tTabExport" role="tab">Export</button>
     <button id="tTabActivity" role="tab">Activity</button>
@@ -464,6 +477,10 @@
       <button id="tFixLoud">Measure loudness</button><button id="tFixLyrics">Find lyrics</button>
       <label class="check"><input type="checkbox" id="tCheckAll"> Tick all shown</label>
     </div>
+  </div>
+  <div id="tMarkedBox" class="hide">
+    <p class="dim">Songs people asked to delete. <b>Delete</b> moves the file to <code>_player/trash</code> in the music folder; it is removed for good after <span id="tTrashDays"></span> days. <b>Keep</b> takes the mark off.</p>
+    <h3>Trash</h3><div id="tTrash" class="flist"></div>
   </div>
   <div id="tNameBox" class="hide">
     <p class="dim">Listens to songs that have no proper name (no artist, "Track 03", a recorder's file name) and proposes the right artist, title, album, year and cover.
@@ -640,7 +657,25 @@
   <div class="actions"><button id="atClose">Close</button></div>
 </dialog>
 
-<dialog id="listenDialog">
+<dialog id="whoDialog">
+  <h2>Who is listening?</h2>
+  <p class="dim">Your favourites and hidden songs stay yours. Shared favourites and playlists stay shared. You can change this in Settings.</p>
+  <div id="whoList" class="choices column"></div>
+  <label class="line">New <input id="whoNew" type="text" maxlength="40" autocomplete="off" placeholder="Your name"><button id="whoAdd" class="primary">Add</button></label>
+  <p id="whoStatus" class="status" role="status"></p>
+  <div class="actions"><button id="whoLater">Not now</button></div>
+</dialog>
+
+<dialog id="removeDialog">
+  <h2>Remove <span id="rmWhat"></span>?</h2>
+  <div class="choices column">
+    <button id="rmHide" class="big">Hide for me<br><small class="dim">You stop seeing it; others still do. Undo in Settings → This device.</small></button>
+    <button id="rmAsk" class="big danger">Ask to delete<br><small class="dim">Hidden for you now; the PC decides whether the file goes.</small></button>
+  </div>
+  <div class="actions"><button id="rmCancel">Cancel</button></div>
+</dialog>
+
+<dialog id="heardDialog">
   <h2>Listening…</h2>
   <div id="lsMeter" class="lsMeter" aria-hidden="true"><span></span></div>
   <p id="lsText" class="status" role="status"></p>
@@ -650,7 +685,9 @@
 
 <dialog id="plDialog">
   <h2 id="pdTitle"></h2>
+  <p id="pdOwner" class="dim"></p>
   <label class="line">Name <input id="pdName" type="text" autocomplete="off"><button id="pdRename">Rename</button></label>
+  <label id="pdShareLine" class="line hide">Who <select id="pdShare"></select></label>
   <div class="line">Icon <input id="pdIcon" type="text" maxlength="8" autocomplete="off" aria-label="Icon: type any emoji or two letters" placeholder="🙂"><button id="pdIconOff">None</button></div>
   <div id="pdIcons" class="iconGrid" role="group" aria-label="Pick an icon"></div>
   <div class="choices column">

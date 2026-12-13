@@ -22,6 +22,7 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 
 - **Add songs**: choose files or a folder, or drop files on the page (computer). Songs already in the library (same artist and title) are skipped.
 - **Layout by screen**: the player bar always shows the title and adds buttons as the screen gets wider; narrow lists and tiles show fewer buttons; a touch screen that reports a mouse gets touch sizes after the first touch. A tap on a song right after scrolling or pressing something else is ignored.
+- **People**: each device says once who is listening; hearts can be yours or everyone's, playlists yours, shared or open to all; *Remove…* hides a song for you or asks the PC to delete it. The PC decides the rules and the deletions.
 - **Letter rail, tile actions, playlist icons, Listen**: a strip of letters beside A–Z lists; ⋮ on a tile offers Play next, Add to queue, Add to playlist; playlists can carry an icon; the 🎙 button records 10 seconds for the PC to name (recognition is switched on at the PC).
 - **Play**: tap a song; the list as shown becomes the play order. Shuffle, repeat (off, all, one), previous, next, seek. The heart marks favourites; the heart in the top bar shows only those. The ⋮ menu has *Play next* and *Remove from this browser*.
 - **Language**: each song gets a language chip, worked out automatically; the ⋮ menu has *Change language*, and the other songs by that artist follow a correction. The language box above the list shows one language only.

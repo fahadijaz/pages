@@ -84,7 +84,7 @@ export function groupsOf(list, by, alpha = false) {
 export function view(all, o = {}) {
   const words = fold(o.query).split(/\s+/).filter(Boolean);
   const keep = (s) => {
-    if (o.favOnly && !s.fav) return false;
+    if (o.favOnly && !(o.isFav ? o.isFav(s) : s.fav)) return false;
     if (o.language && !(o.language === "?" ? !(s.langs || []).length : (s.langs || [])[0] === o.language)) return false;
     if (o.artist && !byArtist(s, o.artist)) return false;
     if (o.group && !groupKeys(s, o.group.by).some((k) => fold(k) === fold(o.group.key))) return false;
@@ -288,11 +288,12 @@ export function listsFromFiles(stored, songs) {
   const byFile = new Map(songs.filter((s) => s.file).map((s) => [s.file, s.id]));
   return (Array.isArray(stored) ? stored : []).filter((p) => p && p.id && Array.isArray(p.files)).map((p) => ({
     id: String(p.id), name: String(p.name || "Playlist"), ...(p.icon ? { icon: cleanIcon(p.icon) } : {}),
+    ...(p.owner ? { owner: String(p.owner) } : {}), ...(p.share ? { share: String(p.share) } : {}),
     ids: p.files.map((f) => byFile.get(f)).filter(Boolean),
     missing: p.files.filter((f) => !byFile.has(f)),
   }));
 }
 export function listsToFiles(lists, songs) {
   const byId = new Map(songs.map((s) => [s.id, s.file]));
-  return lists.map((p) => ({ id: p.id, name: p.name, ...(p.icon ? { icon: p.icon } : {}), files: [...p.ids.map((id) => byId.get(id)).filter(Boolean), ...(p.missing || [])] }));
+  return lists.map((p) => ({ id: p.id, name: p.name, ...(p.icon ? { icon: p.icon } : {}), ...(p.owner ? { owner: p.owner } : {}), ...(p.share ? { share: p.share } : {}), files: [...p.ids.map((id) => byId.get(id)).filter(Boolean), ...(p.missing || [])] }));
 }

@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import * as P from "../people.js";
+
+assert.match(P.newProfileId(), /^[a-z0-9]{10}$/);
+assert.equal(P.initialOf(" sara"), "S");
+const both = P.DEFAULT_POLICY, shared = { ...both, favourites: "shared" }, priv = { ...both, favourites: "private" };
+assert.ok(P.ownHearts(both, "a") && !P.ownHearts(both, "") && !P.ownHearts(shared, "a"));
+assert.ok(P.sharedHearts(both, "a") && !P.sharedHearts(priv, "a") && P.sharedHearts(priv, ""));
+const song = { file: "a.mp3", fav: true }, mine = new Set(["b.mp3"]);
+assert.ok(!P.isFav(song, mine, "mine") && P.isFav(song, mine, "all") && P.isFav(song, mine, "both"));
+assert.ok(P.isFav({ file: "b.mp3" }, mine, "mine"));
+assert.deepEqual(["", "mine", "all", "both"].map((f) => P.nextFavFilter(f, both, "a")), ["mine", "all", "both", ""]);
+assert.equal(P.nextFavFilter("", shared, "a"), "all");
+assert.equal(P.nextFavFilter("", priv, "a"), "mine");
+assert.equal(P.nextFavFilter("", both, ""), "all");
+const a = { owner: "a", share: "all" }, x = { owner: "a", share: "private" }, e = { owner: "a", share: "edit" }, old = {};
+assert.ok(P.canSee(a, "b") && !P.canSee(x, "b") && P.canSee(x, "a") && P.canSee(x, "b", true) && P.canSee(old, "b"));
+assert.ok(!P.canEdit(a, "b") && P.canEdit(e, "b") && P.canEdit(a, "a") && P.canEdit(old, "b") && P.canEdit(a, "b", true));
+assert.equal(P.newShare({ ...both, playlists: "private" }), "private");
+assert.deepEqual(P.sharesAllowed({ ...both, playlists: "shared" }), ["all", "edit"]);
+const pc = { fav: ["x"], hidden: [], updated: "2026-12-13T10:00:00" };
+assert.equal(P.mergeMine(pc, { data: { fav: [], hidden: [] }, at: Date.parse("2026-12-13T09:00:00") }), pc);
+assert.deepEqual(P.mergeMine(pc, { data: { fav: [], hidden: ["y"] }, at: Date.parse("2026-12-13T11:00:00") }).hidden, ["y"]);
+let m = P.applyMine(pc, { fav: { file: "x", on: false }, hide: { file: "z", on: true } });
+assert.deepEqual([m.fav, m.hidden], [[], ["z"]]);
+m = P.applyMine(m, { mark: { file: "q" } });
+assert.deepEqual(m.hidden, ["z", "q"]);
+console.log("people: all checks passed");
