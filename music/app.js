@@ -9,6 +9,7 @@ import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
 import { failedHelp, embedUrl } from "./find.js";
 import { rankLists, noteUse } from "./playback.js";
+import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
 import { tapAction, PLAY_DELAY_MS, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
 import { stationFrom } from "./library.js";
@@ -558,7 +559,7 @@ function draw(force) {
 function rowFor(song, i) {
   const row = document.createElement("div");
   const stationRow = state.playlistId === STATION_ID && stationPlaying() ? station.list.indexOf(song.id) : -1;
-  row.className = "row" + (song.id === state.current ? " playing" : "") + (stationRow >= 0 && stationRow < station.list.indexOf(state.current) ? " played" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "") + (tap.pending === song.id ? " arming" : "");
+  row.className = "row" + (song.id === sel.cursor && sel.keys ? " cursor" : "") + (song.id === state.current ? " playing" : "") + (stationRow >= 0 && stationRow < station.list.indexOf(state.current) ? " played" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "") + (tap.pending === song.id ? " arming" : "");
   row.style.top = i * ROW + "px";
   row.dataset.id = song.id;
   const cover = document.createElement("div");
@@ -620,10 +621,16 @@ rowsBox.addEventListener("click", (e) => {
   const song = state.byId.get(row.dataset.id); if (!song) return;
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "pick") return;
+  if (!act && (e.shiftKey || e.ctrlKey || e.metaKey)) {          // mouse: Shift+click a range, Ctrl/⌘+click one more
+    if (!state.selecting) setSelecting(true);
+    if (e.shiftKey && sel.anchor) state.picked = withRange(state.picked, state.shown.map((s) => s.id), sel.anchor, song.id);
+    else { togglePick(song.id); sel.anchor = song.id; }
+    sel.cursor = song.id; renderSel(); draw(true); return;
+  }
   if (act === "add") { if (rowHold.id === song.id) rowHold.id = ""; else openQuick([song.id]); return; }
   if (act === "fav") toggleFav(song);
   else if (act === "more") openSongMenu(song);
-  else if (state.selecting) togglePick(song.id);
+  else if (state.selecting) { togglePick(song.id); sel.anchor = sel.cursor = song.id; }
   else if (act === "artist") openArtist(song.artist);
   else tapPlay(song.id);
 });
@@ -2101,7 +2108,8 @@ document.addEventListener("touchstart", (e) => {
   const row = !dlg && e.touches.length === 1 && !state.selecting && t.closest?.("#rows .row");
   if (row && !t.closest("button, input")) swipe.press = setTimeout(() => {            // long press: start selecting with this row
     swipe.done = true; navigator.vibrate?.(15); setSelecting(true);
-    if (row.dataset.group !== undefined) { for (const id of folderIds(row.dataset.group)) state.picked.add(id); renderSel(); draw(true); } else togglePick(row.dataset.id, true);
+    if (row.dataset.group !== undefined) { for (const id of folderIds(row.dataset.group)) state.picked.add(id); renderSel(); draw(true); }
+    else { const before = new Set(state.picked); togglePick(row.dataset.id, true); sel.anchor = row.dataset.id; swipe.range = { anchor: row.dataset.id, before }; }
   }, LONG_PRESS_MS);
 }, { passive: true });
 /** Start following the finger: which elements move, along which axis, and what a commit does. */
@@ -2157,6 +2165,7 @@ document.addEventListener("touchmove", (e) => {
   const dx = e.touches[0].clientX - swipe.x[0], dy = e.touches[0].clientY - swipe.y;
   swipe.track.add(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
   if (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START) clearTimeout(swipe.press);
+  if (swipe.range) { rangeTo(e.touches[0].clientX, e.touches[0].clientY); return; }   // after a long press the finger draws a range
   if (swipe.done || e.touches.length !== swipe.n) return;
   if (swipe.n === 2) {
     const d = [...e.touches].map((t, i) => t.clientX - swipe.x[i]);
@@ -2179,7 +2188,7 @@ document.addEventListener("touchmove", (e) => {
 }, { passive: true });
 function touchDone() {
   if (!swipe) return;
-  clearTimeout(swipe.press);
+  clearTimeout(swipe.press); stopEdge();
   if (swipe.drag) endDrag(swipe.drag);
   if (swipe.dlg && swipe.dy !== undefined) {
     const dlg = swipe.dlg, v = swipe.track.speed().vy, close = swipe.dy > CLOSE_PX * swipe.far || (v > COMMIT_SPEED * swipe.far && swipe.dy > SWIPE_PX * swipe.far);   // a flick also closes, if it went some way
@@ -2438,6 +2447,58 @@ $("quClose").onclick = () => $("queueDialog").close();
 $("quClear").onclick = () => { state.upNext = []; updateQueueBadge(); };
 
 // ---------- select several songs ----------
+// ---------- selecting many: keyboard cursor, Shift ranges, a dragged finger ----------
+const sel = { anchor: null, cursor: null, keys: false, edge: 0, at: null };
+/** The finger (or mouse) is over x, y while drawing a range: select from the anchor to the row there. */
+function rangeTo(x, y) {
+  const r = swipe && swipe.range || mouseRange; if (!r) return;
+  sel.at = { x, y };
+  const box = scroller.getBoundingClientRect(), speed = edgeSpeed(y, box.top, box.bottom);
+  if (speed && !sel.edge) sel.edge = requestAnimationFrame(function roll() {
+    const s = edgeSpeed(sel.at.y, box.top, box.bottom); if (!s) { sel.edge = 0; return; }
+    scroller.scrollTop += s; draw(false); pickAt(sel.at.x, sel.at.y); sel.edge = requestAnimationFrame(roll);
+  });
+  pickAt(x, y);
+}
+function pickAt(x, y) {
+  const r = swipe && swipe.range || mouseRange; if (!r) return;
+  const row = document.elementFromPoint(x, y)?.closest?.("#rows .row");
+  if (!row || row.dataset.group !== undefined || row.dataset.id === r.last) return;
+  r.last = row.dataset.id; sel.cursor = row.dataset.id;
+  state.picked = withRange(r.before, state.shown.map((s) => s.id), r.anchor, row.dataset.id); renderSel(); draw(true);
+}
+function stopEdge() { cancelAnimationFrame(sel.edge); sel.edge = 0; }
+// a finger drawing a range must not scroll the list: this listener is not passive so it can stop that
+rowsBox.addEventListener("touchmove", (e) => { if (swipe && swipe.range) e.preventDefault(); }, { passive: false });
+// mouse: press on a row's tick box and drag over rows
+let mouseRange = null;
+rowsBox.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "mouse" || !e.target.closest('[data-act="pick"]')) return;
+  const id = e.target.closest(".row").dataset.id; mouseRange = { anchor: id, before: new Set(state.picked), last: id };
+});
+document.addEventListener("pointermove", (e) => { if (mouseRange && e.buttons) rangeTo(e.clientX, e.clientY); });
+document.addEventListener("pointerup", () => { if (mouseRange) { mouseRange = null; stopEdge(); } });
+/** Keys while the list has the focus (desktop). */
+scroller.addEventListener("keydown", (e) => {
+  if (e.target !== scroller || showingFolders()) return;
+  const order = state.shown.map((s) => s.id), k = e.key;
+  if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"].includes(k)) {
+    e.preventDefault(); e.stopPropagation();
+    const page = Math.max(1, Math.floor(scroller.clientHeight / ROW) - 1);
+    sel.keys = true; sel.cursor = moveCursor(order, sel.cursor, k, page);
+    if (e.shiftKey) { if (!state.selecting) setSelecting(true); if (!sel.anchor) sel.anchor = order[0]; state.picked = new Set(range(order, sel.anchor, sel.cursor)); renderSel(); }
+    else sel.anchor = sel.cursor;
+    const i = order.indexOf(sel.cursor), top = topOf(i), g = grid();
+    if (top < scroller.scrollTop) scroller.scrollTop = top; else if (top + g.h > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = top + g.h - scroller.clientHeight;
+    draw(true);
+  } else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === "a") {
+    e.preventDefault(); e.stopPropagation(); if (!state.selecting) setSelecting(true); state.picked = new Set(order); renderSel(); draw(true);
+  } else if (k === " " && sel.cursor) {
+    e.preventDefault(); e.stopPropagation(); if (!state.selecting) setSelecting(true); togglePick(sel.cursor); sel.anchor = sel.cursor;
+  } else if (k === "Enter" && sel.cursor) { e.preventDefault(); e.stopPropagation(); startFrom(sel.cursor); }
+  else if (k === "Escape" && state.selecting) { e.preventDefault(); e.stopPropagation(); setSelecting(false); }
+});
+scroller.addEventListener("blur", () => { if (sel.keys) { sel.keys = false; draw(true); } });
 function setSelecting(on) {
   state.selecting = on; if (!on) state.picked.clear();
   $("selectBtn").setAttribute("aria-pressed", String(on));
