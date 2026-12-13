@@ -243,6 +243,7 @@
     <button id="sdSource" class="big hide">Open where it came from</button>
     <button id="sdLang" class="big">Change language</button>
     <button id="sdEdit" class="big hide">Edit name and tags</button>
+    <button id="sdCover" class="big">Change the cover</button>
     <button id="sdTake" class="big hide">Remove from this playlist</button>
     <button id="sdKeep" class="big hide">Keep on this device</button>
     <button id="sdRemove" class="big danger">Remove from this browser</button>
@@ -549,6 +550,15 @@
     <button id="stNew" class="big hide">Find new songs like this</button>
     <button id="stStop" class="big danger">Stop the station</button>
   </div>
+</dialog>
+
+<dialog id="coverDialog" class="wide">
+  <h2>Cover</h2>
+  <p id="cvFor" class="dim"></p>
+  <label class="line"><input id="cvQuery" type="search" autocomplete="off" aria-label="Search for covers"><button id="cvGo">Search</button></label>
+  <div id="cvGrid" class="cvGrid"></div>
+  <p id="cvStatus" class="status" role="status"></p>
+  <div class="bar wrap"><label class="btn">From a file or photo<input id="cvFile" type="file" accept="image/*" hidden></label></div>
 </dialog>
 
 <dialog id="quickDialog">

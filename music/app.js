@@ -28,7 +28,8 @@ function readRow() {
 }
 readRow();
 const OVERSCAN = 6;             // rows drawn above and below the visible part
-const THUMB = 200;              // px, cover thumbnails kept in the library
+const THUMB = 600;              // px, side of the covers kept in the browser (sharp in the big player)
+const COVER_SEND_PX = 1200, COVER_SEND_BYTES = 400000, COVER_SEARCH_N = 24;
 const SAVE_POSITION_MS = 5000;
 const COVER_CACHE = 400;
 
@@ -132,7 +133,7 @@ const desktop = {
     return r.json();
   },
   async audioUrl(song) { return { url: "api/audio/" + encodeURIComponent(song.id), owned: false }; },
-  async coverUrl(song) { return song.noCover ? null : "api/cover/" + encodeURIComponent(song.id); },
+  async coverUrl(song) { return song.noCover && !coverBust[song.id] ? null : "api/cover/" + encodeURIComponent(song.id) + (coverBust[song.id] ? "?v=" + coverBust[song.id] : ""); },
   async change(song, change) {
     const r = await fetch("api/song/" + encodeURIComponent(song.id), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
     if (!r.ok) throw new Error("not saved");
@@ -268,6 +269,7 @@ const drive = {
   },
   coverUrl(song) {
     const key = "d:" + song.id;
+    if (coverPick[song.id]) return Promise.resolve(coverPick[song.id]);     // chosen here; the PC puts it into the file
     if (coverUrls.has(key)) return Promise.resolve(coverUrls.get(key));
     if (!this.pending.has(key)) this.pending.set(key, this.readCover(song, key).finally(() => this.pending.delete(key)));
     return this.pending.get(key);
@@ -289,7 +291,7 @@ const drive = {
     return url;
   },
   async change(song, ch) {
-    const msg = { type: "change", file: song.file };
+    const msg = { type: "change", file: song.file, ...(ch.coverUrl ? { coverUrl: ch.coverUrl } : {}), ...(ch.cover ? { cover: ch.cover, coverMime: "image/jpeg" } : {}) };
     if ("fav" in ch) { song.fav = ch.fav; msg.fav = ch.fav; }
     if ("lang" in ch) { song.lang = ch.lang || ""; msg.lang = ch.lang || ""; delete song.langs; song.indexed = false; }
     if (ch.played) { song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now(); msg.played = true; }
@@ -851,6 +853,80 @@ function openSongMenu(song) {
   $("songDialog").showModal();
 }
 $("sdClose").onclick = () => $("songDialog").close();
+// ---------- choosing a cover: from the music catalogue or a picture of one's own, on every device ----------
+const coverBust = {};                      // PC: song id → time a new cover was stored (so the browser asks again)
+let coverPick = {};                        // Drive: song id → picture chosen here, shown until the PC has stored it
+let coverFor = null;
+function openCover(song) {
+  coverFor = song; $("cvFor").textContent = [song.title, song.artist].filter(Boolean).join(" · ");
+  $("cvQuery").value = [song.artist, song.album || song.title].filter(Boolean).join(" "); $("cvGrid").replaceChildren(); $("cvStatus").textContent = "";
+  $("coverDialog").showModal(); searchCovers();
+}
+async function searchCovers() {
+  const q = $("cvQuery").value.trim(); if (!q) return;
+  $("cvStatus").textContent = "Looking…";
+  try {
+    let found;
+    if (source === desktop) { const r = await fetch("api/cover/search?q=" + encodeURIComponent(q)); found = await r.json(); if (!r.ok) throw new Error(found.error || r.status); }
+    else {
+      const data = await getJson(catalogueUrl(q, "all", "", COVER_SEARCH_N)), seen = new Set();
+      found = (data.results || []).filter((r) => r.artworkUrl100 && !seen.has(r.artworkUrl100) && seen.add(r.artworkUrl100))
+        .map((r) => ({ url: r.artworkUrl100.replace(/\/\d+x\d+bb\./, `/${COVER_SEND_PX}x${COVER_SEND_PX}bb.`), thumb: r.artworkUrl100.replace(/\/\d+x\d+bb\./, "/300x300bb."),
+                       album: r.collectionName || "", year: String(r.releaseDate || "").slice(0, 4) }));
+    }
+    $("cvGrid").replaceChildren(...found.map((c) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "cvPick"; b.title = [c.album, c.year].filter(Boolean).join(" · ");
+      const img = new Image(); img.loading = "lazy"; img.alt = c.album || "Cover"; img.src = c.thumb;
+      const cap = document.createElement("span"); cap.textContent = c.album || ""; b.append(img, cap);
+      b.onclick = () => useCover({ url: c.url }); return b;
+    }));
+    $("cvStatus").textContent = found.length ? "Tap a cover to use it." : "No covers found. Try other words, or use a picture of your own.";
+  } catch (e) { $("cvStatus").textContent = "Could not search: " + e.message; }
+}
+/** A picture as a square JPEG of at most COVER_SEND_PX, as base64 (and a Blob). */
+async function squarePicture(blob) {
+  const bmp = await createImageBitmap(blob), side = Math.min(bmp.width, bmp.height), out = Math.min(side, COVER_SEND_PX);
+  const c = document.createElement("canvas"); c.width = c.height = out;
+  c.getContext("2d").drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, out, out);
+  let q = 0.88, jpg;
+  do { jpg = await new Promise((r) => c.toBlob(r, "image/jpeg", q)); q -= 0.12; } while (jpg.size > COVER_SEND_BYTES && q > 0.4);
+  const b64 = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(",")[1]); fr.readAsDataURL(jpg); });
+  return { blob: jpg, b64 };
+}
+async function useCover(pick) {
+  const song = coverFor; if (!song) return;
+  $("cvStatus").textContent = "Saving…";
+  try {
+    if (source === desktop) {
+      const body = pick.url ? { url: pick.url } : { data: (await squarePicture(pick.blob)).b64, mime: "image/jpeg" };
+      const r = await fetch(`api/song/${encodeURIComponent(song.id)}/cover`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const a = await r.json(); if (!r.ok) throw new Error(a.error || r.status);
+      coverBust[song.id] = Date.now(); song.noCover = false;
+    } else if (source === drive) {
+      if (pick.url) { await source.change(song, { coverUrl: pick.url }); coverPick[song.id] = pick.url; }
+      else { const sq = await squarePicture(pick.blob); await source.change(song, { cover: sq.b64 }); coverPick[song.id] = "data:image/jpeg;base64," + sq.b64; }
+      settings.set("coverPick", coverPick);
+    } else {
+      const blob = pick.url ? await (await fetch(pick.url)).blob() : (await squarePicture(pick.blob)).blob;
+      await covers.put(song.id, await thumbnail({ data: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || "image/jpeg" }));
+      song.hasCover = true; await songStore.put(song);
+      if (coverUrls.has(song.id)) { URL.revokeObjectURL(coverUrls.get(song.id)); coverUrls.delete(song.id); }
+    }
+    shownCovers.delete(song.id); coverUrls.delete("d:" + song.id);
+    $("coverDialog").close(); draw(true); if (state.current === song.id) showNowPlaying(song);
+    toast(source === drive ? "Cover chosen. Your PC puts it into the file." : "Cover changed");
+  } catch (e) { $("cvStatus").textContent = "Could not use it: " + e.message + (source === local && pick.url ? ". Try a picture of your own." : ""); }
+}
+$("cvGo").onclick = searchCovers;
+$("cvQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); searchCovers(); } });
+$("cvFile").onchange = () => { const f = $("cvFile").files[0]; $("cvFile").value = ""; if (f) useCover({ blob: f }); };
+$("sdCover").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) openCover(s); };
+{ // hold the big cover to change it
+  let t = 0, at = null;
+  $("npCover").addEventListener("pointerdown", (e) => { at = [e.clientX, e.clientY]; if (panel.open && state.current) t = setTimeout(() => { navigator.vibrate?.(15); openCover(state.byId.get(state.current)); }, LONG_PRESS_MS + 150); });
+  $("npCover").addEventListener("pointermove", (e) => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > SWIPE_START) clearTimeout(t); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) $("npCover").addEventListener(ev, () => clearTimeout(t));
+}
 $("sdEdit").onclick = () => {
   const song = state.byId.get(state.menuFor); $("songDialog").close(); if (!song) return;
   for (const [id, k] of [["edArtist", "artist"], ["edTitle", "title"], ["edAlbum", "album"], ["edYear", "year"], ["edGenre", "genre"]]) $(id).value = song[k] || "";
@@ -3436,7 +3512,7 @@ async function start() {
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
-  listUse = await settings.get("playlistUse", {}); station.recent = await settings.get("stations", []);
+  listUse = await settings.get("playlistUse", {}); coverPick = await settings.get("coverPick", {}); station.recent = await settings.get("stations", []);
   await loadPlaying();
   if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
