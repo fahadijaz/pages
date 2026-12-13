@@ -176,9 +176,10 @@ export function previousId(order, current) {
   return order.length ? order[(at > 0 ? at : order.length) - 1] : null;
 }
 
+/** m:ss below an hour, h:mm:ss from an hour up. */
 export function clock(seconds) {
-  const s = Math.max(0, Math.round(seconds || 0));
-  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  const s = Math.max(0, Math.round(seconds || 0)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
 export function size(bytes) {

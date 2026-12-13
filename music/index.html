@@ -71,6 +71,7 @@
 
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
+<div id="tapBar" class="hide" role="status"><span id="tapText"></span><button id="tapCancel">Cancel</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
   <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
   <b id="selN"></b>
@@ -104,7 +105,9 @@
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
     <button id="prev" class="icon" aria-label="Previous" title="Previous"></button>
+    <button id="back5" class="icon step" aria-label="Back 5 seconds" title="Back 5 s (←; Shift+← 30 s)"></button>
     <button id="play" class="icon main" aria-label="Play" title="Play or pause"></button>
+    <button id="fwd5" class="icon step" aria-label="Forward 5 seconds" title="Forward 5 s (→; Shift+→ 30 s)"></button>
     <button id="next" class="icon" aria-label="Next" title="Next"></button>
     <button id="repeat" class="icon" aria-label="Repeat" title="Repeat"></button>
     <span class="volume"><button id="mute" class="icon" aria-label="Mute" aria-pressed="false" title="Mute (M)"></button>
@@ -268,6 +271,18 @@
       <label><input type="radio" name="size" value="auto"> Auto</label>
       <label><input type="radio" name="size" value="compact"> Compact</label>
       <label><input type="radio" name="size" value="large"> Large (car)</label></div>
+  </fieldset>
+  <fieldset class="look"><legend>Playing on this device</legend>
+    <div class="group"><b>Starting a song from a list</b> <span class="dim">(while another one plays)</span>
+      <label><input type="radio" name="tapMode" value="delay"> After a short delay <span class="dim">(tap again or Cancel to stop it)</span></label>
+      <label><input type="radio" name="tapMode" value="now"> Immediately</label>
+      <label><input type="radio" name="tapMode" value="double"> Double tap</label></div>
+    <div class="group"><b>Continue where I stopped</b>
+      <label><input type="radio" name="resumeMode" value="long"> Long items only</label>
+      <label><input type="radio" name="resumeMode" value="all"> Everything</label>
+      <label><input type="radio" name="resumeMode" value="off"> Off</label>
+      <label class="line">Long items are <input id="longMin" type="number" min="3" max="180" step="1" inputmode="numeric"> minutes or more
+        <span class="dim">(lectures, podcasts; they are listed apart from songs)</span></label></div>
   </fieldset>
   <h2>Where your music is</h2>
 

@@ -8,6 +8,7 @@ import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
 import { failedHelp, embedUrl } from "./find.js";
+import { tapAction, PLAY_DELAY_MS, RESUME_MIN_S } from "./playback.js";
 import { stationFrom } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
@@ -540,7 +541,7 @@ function draw(force) {
 }
 function rowFor(song, i) {
   const row = document.createElement("div");
-  row.className = "row" + (song.id === state.current ? " playing" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "");
+  row.className = "row" + (song.id === state.current ? " playing" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "") + (tap.pending === song.id ? " arming" : "");
   row.style.top = i * ROW + "px";
   row.dataset.id = song.id;
   const cover = document.createElement("div");
@@ -599,8 +600,32 @@ rowsBox.addEventListener("click", (e) => {
   else if (act === "more") openSongMenu(song);
   else if (state.selecting) togglePick(song.id);
   else if (act === "artist") openArtist(song.artist);
-  else startFrom(song.id);
+  else tapPlay(song.id);
 });
+// ---------- a tap on a row: a moment to change one's mind before the music changes ----------
+const tap = { mode: "delay", pending: "", timer: 0, lastTap: null };
+function tapPlay(id) {
+  const what = tapAction(id, { mode: tap.mode, playing: !!state.current && !player.paused, pending: tap.pending, lastTap: tap.lastTap });
+  tap.lastTap = { id, at: Date.now() };
+  if (what === "play") { cancelTap(); startFrom(id); return; }
+  if (what === "cancel") { cancelTap(); return; }
+  if (what === "wait") { toast("Tap twice to play"); return; }
+  cancelTap(true);
+  const song = state.byId.get(id);
+  tap.pending = id;
+  tap.timer = setTimeout(() => { cancelTap(); startFrom(id); }, PLAY_DELAY_MS);
+  $("tapText").textContent = `Playing ${song ? song.title : ""}…`; $("tapBar").classList.remove("hide");
+  document.documentElement.style.setProperty("--play-delay", PLAY_DELAY_MS + "ms");
+  draw(true);
+}
+function cancelTap(keepBar) {
+  clearTimeout(tap.timer);
+  if (!tap.pending) return;
+  tap.pending = "";
+  if (!keepBar) $("tapBar").classList.add("hide");
+  draw(true);
+}
+$("tapCancel").onclick = () => cancelTap();
 async function updateCount() {
   const n = state.all.length, shown = state.shown.length;
   const songs = n === shown ? `${n} song${n === 1 ? "" : "s"}` : `${shown} of ${n}`;
@@ -732,7 +757,7 @@ $("sdClose").onclick = () => $("songDialog").close();
 $("sdEdit").onclick = () => {
   const song = state.byId.get(state.menuFor); $("songDialog").close(); if (!song) return;
   for (const [id, k] of [["edArtist", "artist"], ["edTitle", "title"], ["edAlbum", "album"], ["edYear", "year"], ["edGenre", "genre"]]) $(id).value = song[k] || "";
-  $("edStatus").textContent = ""; $("editDialog").showModal(); $("edTitle").focus();
+  $("edStatus").textContent = ""; $("editDialog").showModal(); focusField($("edTitle"));
 };
 $("edClose").onclick = () => $("editDialog").close();
 $("edSave").onclick = async () => {
@@ -810,7 +835,7 @@ function startFrom(id) {
 }
 async function playSong(id, position = 0, autoplay = true) {
   const song = state.byId.get(id); if (!song) return;
-  seekWish = null; seeking = false; loadingSong = id;            // a seek made from here on is meant for this song, even before it has loaded
+  seekWish = null; jumpWish = 0; seeking = false; loadingSong = id;            // a seek made from here on is meant for this song, even before it has loaded
   const got = await source.audioUrl(song).finally(() => { if (loadingSong === id) loadingSong = null; });
   if (!got) { toast("This song's file is missing. Add it again."); return; }
   if (state.url) URL.revokeObjectURL(state.url);
@@ -1018,11 +1043,20 @@ player.addEventListener("error", () => {
 });
 // A seek made before the song's length is known (right after it starts) waits here and is applied as soon as it can be.
 let seekWish = null, loadingSong = null;
+let jumpWish = 0;                       // seconds asked for by the jump buttons before the song could take them
 function applySeek() {
-  if (seekWish === null || loadingSong || !(player.duration > 0) || !isFinite(player.duration)) return;
-  const to = seekWish * player.duration; seekWish = null; seeking = false;
+  if ((seekWish === null && !jumpWish) || loadingSong || !(player.duration > 0) || !isFinite(player.duration)) return;
+  const base = seekWish !== null ? seekWish * player.duration : player.currentTime || 0;
+  const to = Math.max(0, Math.min(player.duration - 0.5, base + jumpWish));
+  seekWish = null; jumpWish = 0; seeking = false;
   player.currentTime = to;
 }
+const SEEK_STEP_S = 5, SEEK_BIG_STEP_S = 30;
+/** Jump forward (positive) or back (negative) in the playing item; kept if the item is still loading. */
+function jump(seconds) { if (!state.current) return; jumpWish += seconds; applySeek(); }
+const STEP_ICON = (dir) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${dir < 0 ? "M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z" : "M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"}"/><text x="12" y="16.6" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor">${SEEK_STEP_S}</text></svg>`;
+$("back5").innerHTML = STEP_ICON(-1); $("fwd5").innerHTML = STEP_ICON(1);
+$("back5").onclick = () => jump(-SEEK_STEP_S); $("fwd5").onclick = () => jump(SEEK_STEP_S);
 $("seek").addEventListener("input", () => { seeking = true; });
 $("seek").addEventListener("change", () => { seekWish = $("seek").value / 1000; applySeek(); });
 player.addEventListener("loadedmetadata", applySeek);
@@ -1037,12 +1071,13 @@ if ("mediaSession" in navigator) {
   set("play", () => player.play()); set("pause", () => player.pause());
   set("nexttrack", () => goNext(true)); set("previoustrack", goPrevious);
   set("seekto", (d) => { if (d.seekTime !== undefined) player.currentTime = d.seekTime; });
+  set("seekbackward", (d) => jump(-(d.seekOffset || SEEK_STEP_S))); set("seekforward", (d) => jump(d.seekOffset || SEEK_STEP_S));
 }
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
   if (e.key === " ") { e.preventDefault(); togglePlay(); }
-  else if (e.key === "ArrowRight") player.currentTime += 10;
-  else if (e.key === "ArrowLeft") player.currentTime -= 10;
+  else if (e.key === "ArrowRight") jump(e.shiftKey ? SEEK_BIG_STEP_S : SEEK_STEP_S);
+  else if (e.key === "ArrowLeft") jump(-(e.shiftKey ? SEEK_BIG_STEP_S : SEEK_STEP_S));
   else if (e.key === "n" || e.key === "N") goNext(true);
   else if (e.key === "p" || e.key === "P") goPrevious();
   else if (e.key === "/") { e.preventDefault(); $("search").focus(); }
@@ -1188,14 +1223,14 @@ const requestsApi = {
   async add(song) {
     if (source === drive) {
       const r = { id: newId().replace(/-/g, "").slice(0, 16), artist: song.artist || "", title: song.title || "", album: song.album || "", again: !!song.again,
-                  ...(song.url ? { url: song.url } : {}), ...(song.kind && song.kind !== "song" ? { kind: song.kind } : {}) };
+                  ...(song.url ? { url: song.url } : {}), ...(song.kind && song.kind !== "song" ? { kind: song.kind } : {}), ...(song.hint ? { hint: song.hint } : {}) };
       await drive.drop([r]);
       await settings.set("driveSent", [...await settings.get("driveSent", []), { ...r, state: "sent", added: new Date().toISOString() }]);
       return;
     }
     if (source === desktop) {
       const r = await fetch("api/requests", { method: "POST", headers: { "Content-Type": "application/json" },
-                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again, url: song.url, kind: song.kind }) });
+                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again, url: song.url, kind: song.kind, hint: song.hint }) });
       if (!r.ok) throw new Error("the PC answered " + r.status);
       return;
     }
@@ -1482,7 +1517,7 @@ async function runFind(kind, { more = false } = {}) {
   }
   renderFind();
 }
-$("find").onclick = () => { $("findDialog").showModal(); pollRequests(); if (find.tab === "top" && !find.top.length) runFind("top"); $("fQuery").focus(); };
+$("find").onclick = () => { $("findDialog").showModal(); pollRequests(); if (find.tab === "top" && !find.top.length) runFind("top"); focusField($("fQuery")); };
 $("fClose").onclick = () => $("findDialog").close();
 $("findDialog").addEventListener("close", () => { stopPreview(); });
 $("fGo").onclick = () => runFind("search");
@@ -1661,7 +1696,7 @@ $("fKind").onchange = () => { if ($("fQuery").value.trim()) runFind("search"); }
 $("fTabResults").onclick = () => { find.tab = "results"; $("fStatus").textContent = ""; renderFind(); };
 $("fTabTop").onclick = () => { if (find.top.length) { find.tab = "top"; $("fStatus").textContent = ""; renderFind(); } else runFind("top"); };
 $("fTabReq").onclick = () => { find.tab = "requests"; pollRequests(); };
-$("fTabLinks").onclick = () => { find.tab = "links"; $("fStatus").textContent = find.links.length ? "" : "Playlists and albums list all their tracks; you choose which to get."; renderFind(); $("fLinks").focus(); };
+$("fTabLinks").onclick = () => { find.tab = "links"; $("fStatus").textContent = find.links.length ? "" : "Playlists and albums list all their tracks; you choose which to get."; renderFind(); focusField($("fLinks")); };
 $("fYt").onclick = () => { $("fYt").href = "https://www.youtube.com/" + ($("fQuery").value.trim() ? "results?search_query=" + encodeURIComponent($("fQuery").value.trim()) : ""); };
 $("fLinksGo").onclick = async () => {
   const text = $("fLinks").value.trim(); if (!text) { $("fLinks").focus(); return; }
@@ -1670,7 +1705,8 @@ $("fLinksGo").onclick = async () => {
     let sent = 0;
     for (const line of lines) {
       const link = (line.match(/https?:\/\/\S+/) || [])[0], [a, ...t] = line.split(" - ");
-      try { await requestsApi.add(link ? { url: link, kind } : t.length ? { artist: a.trim(), title: t.join(" - ").trim(), kind } : { artist: "", title: line, kind }); sent++; }
+      const hint = link ? line.replace(link, "").replace(/\s+/g, " ").trim().slice(0, 200) : "";
+      try { await requestsApi.add(link ? { url: link, kind, ...(hint ? { hint } : {}) } : t.length ? { artist: a.trim(), title: t.join(" - ").trim(), kind } : { artist: "", title: line, kind }); sent++; }
       catch (e) { $("fStatus").textContent = "Could not send: " + e.message; return; }
     }
     toast(`${sent} sent to your PC`); $("fLinks").value = ""; find.tab = "requests"; pollRequests(); return;
@@ -2085,6 +2121,9 @@ async function liveCheck() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
 
 const DIALOG_LEAVE_MS = 190;
+const finePointer = () => matchMedia("(pointer: fine)").matches;
+/** Put the cursor in a text field only with a mouse and keyboard; on touch screens that would open the on-screen keyboard. */
+function focusField(el) { if (el && finePointer()) el.focus(); }
 // ---------- windows: close with a click outside, ✕ in the corner; they reopen as they were ----------
 for (const dlg of document.querySelectorAll("dialog")) {
   const x = document.createElement("button"); x.type = "button"; x.className = "icon dlgX"; x.textContent = "✕";
@@ -2099,7 +2138,15 @@ for (const dlg of document.querySelectorAll("dialog")) {
     if (dlg.classList.contains("closing")) return;
     dlg.classList.add("closing"); leaving = setTimeout(() => dlg.closeNow(v), DIALOG_LEAVE_MS);
   };
-  dlg.showModal = () => { if (dlg.classList.contains("closing")) dlg.closeNow(); if (!dlg.open) showNow(); };
+  dlg.showModal = () => {
+    if (dlg.classList.contains("closing")) dlg.closeNow();
+    if (dlg.open) return;
+    showNow();
+    if (!finePointer()) {                                   // touch: no text field gets the focus, so no keyboard pops up
+      const head = dlg.querySelector("h2, h3, legend");
+      if (head) { head.tabIndex = -1; head.focus({ preventScroll: true }); } else if (document.activeElement?.matches?.("input, textarea")) document.activeElement.blur();
+    }
+  };
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); dlg.close(); });          // Escape leaves the same way
   let downOutside = false;
   const outside = (e) => { const r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
@@ -2925,9 +2972,25 @@ function drawQr(canvas, text) {
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(c * px, r * px, px, px);
   } catch (e) { canvas.hidden = true; }
 }
+// ---------- playing on this device: tap, continue, long items ----------
+const play = { resume: "long", longS: RESUME_MIN_S };
+function renderPlaying() {
+  for (const r of document.querySelectorAll('input[name="tapMode"]')) r.checked = r.value === tap.mode;
+  for (const r of document.querySelectorAll('input[name="resumeMode"]')) r.checked = r.value === play.resume;
+  $("longMin").value = Math.round(play.longS / 60);
+}
+for (const r of document.querySelectorAll('input[name="tapMode"]')) r.onchange = () => { tap.mode = r.value; settings.set("tapMode", r.value); cancelTap(); };
+for (const r of document.querySelectorAll('input[name="resumeMode"]')) r.onchange = () => { play.resume = r.value; settings.set("resumeMode", r.value); };
+$("longMin").onchange = () => {
+  const m = Math.max(3, Math.min(180, Math.round(Number($("longMin").value) || RESUME_MIN_S / 60)));
+  play.longS = m * 60; $("longMin").value = m; settings.set("longS", play.longS); refresh(false);
+};
+async function loadPlaying() {
+  tap.mode = await settings.get("tapMode", "delay"); play.resume = await settings.get("resumeMode", "long"); play.longS = await settings.get("longS", RESUME_MIN_S);
+}
 function renderSettings() {
   const isPc = source === desktop;
-  renderYt(); renderHabits();
+  renderYt(); renderHabits(); renderPlaying();
   renderKept();
   $("setPc").classList.toggle("hide", !isPc);
   $("setModes").classList.toggle("hide", isPc);
@@ -3055,6 +3118,7 @@ async function start() {
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
+  await loadPlaying();
   if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);
   if (setup) {                                                   // a setup link from another device
@@ -3067,8 +3131,13 @@ async function start() {
     } else toast("That setup link is not complete");
   }
   const sp = new URLSearchParams(location.search);                // a link shared to the installed app (Android: Share → Music)
-  const shared = [sp.get("url"), sp.get("text"), sp.get("title")].filter(Boolean).join(" ").match(/https?:\/\/\S+/);
-  if (shared) { history.replaceState(null, "", location.pathname + location.hash); sharedLink = shared[0]; }
+  const sharedText = [sp.get("title"), sp.get("text"), sp.get("url")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const shared = sharedText.match(/https?:\/\/\S+/);
+  if (shared) {                          // the words shared with the link go along: the PC uses them only if the site gives no name
+    history.replaceState(null, "", location.pathname + location.hash);
+    const words = sharedText.replace(shared[0], "").replace(shared[0], "").trim();
+    sharedLink = (words ? words + " " : "") + shared[0];
+  }
   await auth.takeAnswer();
   if (cloud.clientId && !cloud.folderId && tokenValid(driveToken)) await findMusicFolder();
   const info = await findDesktop();
