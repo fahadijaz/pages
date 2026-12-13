@@ -35,6 +35,7 @@
     <span class="filters">
       <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
       <select id="groupBy" aria-label="Show as"></select>
+      <select id="kindFilter" aria-label="Type"></select>
       <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
       <button id="lookBtn" class="icon" aria-label="Colours, size and player side" title="Colours, size and player side"></button>
@@ -71,6 +72,7 @@
 
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
+<div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
 <div id="tapBar" class="hide" role="status"><span id="tapText"></span><button id="tapCancel">Cancel</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
   <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
@@ -101,6 +103,7 @@
     <button id="npFav" class="icon fav" aria-label="Add to favourites" aria-pressed="false" title="Favourite (F)"></button>
     <button id="queueBtn" class="icon" aria-label="Up next" title="Up next (Q)"><span id="queueN" class="badge hide"></span></button>
     <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
+    <button id="speedBtn" class="speed" aria-label="Playback speed" title="Playback speed">1×</button>
   </div>
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
@@ -155,6 +158,14 @@
   <p class="dim" id="liInfo"></p>
   <iframe id="liFrame" title="Player of the site the song is on" allow="autoplay; encrypted-media" loading="lazy"></iframe>
   <div class="actions"><button id="liGet" class="primary">Get</button><button id="liClose">Close</button></div>
+</dialog>
+
+<dialog id="speedDialog">
+  <h2 id="spNow">1×</h2>
+  <div class="spRow"><button id="spDown" class="icon round" aria-label="Slower">−</button>
+    <input id="spRange" type="range" aria-label="Speed"><button id="spUp" class="icon round" aria-label="Faster">+</button></div>
+  <div id="spChips" class="spChips"></div>
+  <p class="dim" id="spNote"></p>
 </dialog>
 
 <dialog id="lookDialog">
@@ -225,6 +236,7 @@
     <button id="sdStation" class="big">Start a station from this song</button>
     <button id="sdStationNew" class="big hide">Find new songs like this</button>
     <button id="sdArtist" class="big">This artist</button>
+    <button id="sdKind" class="big">This is a long item</button>
     <button id="sdReveal" class="big hide">Show in folder</button>
     <button id="sdSource" class="big hide">Open where it came from</button>
     <button id="sdLang" class="big">Change language</button>

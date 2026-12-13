@@ -607,3 +607,23 @@ body.np .controls .icon.step { width: var(--ctl); min-width: var(--ctl); min-hei
 .row.arming::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent);
   transform-origin: left; animation: arm var(--play-delay, .9s) linear forwards; }
 @keyframes arm { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* ------------------------------------------- long items: resume line, speed */
+.row .cover { position: relative; }
+.resumeLine { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .35); overflow: hidden; }
+.resumeLine::after { content: ""; position: absolute; inset: 0; width: var(--done); background: var(--accent); }
+#resumeBar { flex: none; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px var(--pad); background: var(--card);
+  border-top: 1px solid var(--line); font-size: var(--fs-s); animation: rise var(--t) var(--spring); }
+#resumeBar.hide { display: none; }
+.speed { min-height: var(--ctl-s); min-width: var(--ctl); padding: 0 10px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; display: none; }
+body.np .speed { display: inline-flex; align-items: center; justify-content: center; }
+.speed.on { background: var(--accent-soft); color: var(--accent); }
+#speedDialog { width: min(96vw, 520px); }
+#spNow { text-align: center; font-size: var(--fs-l); font-variant-numeric: tabular-nums; }
+.spRow { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; }
+.spRow input { flex: 1; accent-color: var(--accent); }
+.icon.round { border-radius: 50%; font-size: 26px; line-height: 1; }
+.spChips { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+.spChips button { min-height: var(--ctl); border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; }
+.spChips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.spChips small { position: absolute; bottom: -18px; font-size: 12px; color: var(--dim); }
