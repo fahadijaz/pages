@@ -436,7 +436,9 @@
     <label class="line">Folder <input id="tFolder" type="text" autocomplete="off" placeholder="Paste a folder path, or pick one above"></label>
     <label class="check"><input id="tDisk" type="checkbox"> Search the whole folder like a disk: skip system and program folders, and sounds under a minute</label>
     <label class="check"><input id="tFake" type="checkbox"> Check for fake high bitrates (slower)</label>
+    <label class="check"><input id="tKeep" type="checkbox"> Keep the folders as they are in the source <span class="dim">(under Imported/&lt;folder name&gt; in your library; otherwise placed like downloads)</span></label>
     <div class="bar"><button id="tScan" class="primary">Look for songs</button></div>
+    <details id="tHistory"><summary>Past imports</summary><div id="tRuns" class="flist"></div></details>
   </div>
   <div id="tCheckBox" class="hide">
     <p class="dim">What each song is missing. Tick songs (or none for all shown), then fix them. Lyrics are checked on this device.</p>
@@ -559,6 +561,14 @@
   <div id="cvGrid" class="cvGrid"></div>
   <p id="cvStatus" class="status" role="status"></p>
   <div class="bar wrap"><label class="btn">From a file or photo<input id="cvFile" type="file" accept="image/*" hidden></label></div>
+</dialog>
+
+<dialog id="runDialog" class="wide">
+  <h2 id="ruTitle">Import</h2>
+  <p id="ruInfo" class="dim"></p>
+  <div id="ruFilter" class="chips" role="group" aria-label="Show"></div>
+  <div id="ruList" class="flist"></div>
+  <div class="bar wrap"><button id="ruRetry" class="primary hide">Try the failed ones again</button></div>
 </dialog>
 
 <dialog id="quickDialog">

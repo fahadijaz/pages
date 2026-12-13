@@ -648,3 +648,9 @@ body.np .speed { display: inline-flex; align-items: center; justify-content: cen
 .cvPick span { font-size: var(--fs-s); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cvPick:hover, .cvPick:focus-visible { border-color: var(--accent); }
 label.btn { display: inline-flex; align-items: center; min-height: var(--ctl); padding: 0 14px; border-radius: var(--r); border: 1px solid var(--line); background: var(--raise); cursor: pointer; }
+
+/* ------------------------------------------- past imports */
+#tHistory { margin-top: 12px; } #tHistory summary { cursor: pointer; font-weight: 600; }
+.runRow { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; padding: 8px 10px; background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.runItem.failed .artist { color: var(--bad); } .runItem.copied .artist { color: var(--ok); } .runItem.skipped .artist { color: var(--dim); }
+.small { font-size: var(--fs-s); }

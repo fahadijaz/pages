@@ -2885,7 +2885,66 @@ function renderPlaces() {
     box.append(b);
   }
 }
-$("tools").onclick = () => { renderPlaces(); toolsTab(tools.tab); $("toolsDialog").showModal(); };
+$("tools").onclick = async () => {
+  renderPlaces(); toolsTab(tools.tab); $("toolsDialog").showModal(); loadRuns();
+  const running = await settings.get("importJob", "");                    // an import still running after a reload: show it again
+  if (running && !tools.job) {
+    try {
+      const j = await (await fetch("api/jobs/" + running, { cache: "no-store" })).json();
+      if (j.state === "running") { toolsTab("import"); follow(j, () => { settings.set("importJob", ""); loadRuns(); reload(); $("tStatus").textContent = "Import finished. See Past imports."; }); }
+      else settings.set("importJob", "");
+    } catch (e) { /* the PC restarted: nothing to show */ }
+  }
+};
+// ---------- past imports: what came in, what failed and why, where it went ----------
+const RUN_RESULTS = { failed: "Failed", skipped: "Skipped", copied: "Copied in", requested: "Better copy requested" };
+const runView = { run: null, show: "failed" };
+async function loadRuns() {
+  if (source !== desktop) return;
+  let runs = [];
+  try { runs = await (await fetch("api/tools/imports", { cache: "no-store" })).json(); } catch (e) { return; }
+  $("tHistory").classList.toggle("hide", !runs.length);
+  $("tRuns").replaceChildren(...runs.map((r) => {
+    const c = r.counts || {}, b = document.createElement("button"); b.type = "button"; b.className = "runRow";
+    const when = (r.started || "").replace("T", " ").slice(0, 16), from = (r.from || "").split(/[\\/]/).filter(Boolean).pop() || r.from || "";
+    b.innerHTML = ""; const t = document.createElement("b"); t.textContent = `${when} · ${from}${r.mode === "retry" ? " (again)" : ""}`;
+    const s = document.createElement("span"); s.className = "dim";
+    s.textContent = [c.copied && `${c.copied} copied`, c.requested && `${c.requested} better copies requested`, c.failed && `${c.failed} failed`, c.skipped && `${c.skipped} skipped`, !r.finished && "running"].filter(Boolean).join(" · ") || "nothing";
+    b.append(t, s); b.onclick = () => openRun(r.id); return b;
+  }));
+}
+async function openRun(id) {
+  try { runView.run = await (await fetch("api/tools/imports/" + id, { cache: "no-store" })).json(); } catch (e) { toast("Could not read that import"); return; }
+  const r = runView.run, c = r.counts || {};
+  runView.show = c.failed ? "failed" : c.copied ? "copied" : "all";
+  $("ruTitle").textContent = "Import of " + (r.started || "").replace("T", " ").slice(0, 16);
+  $("ruInfo").textContent = `From ${r.from || "?"} · ${r.keepFolders ? "source folders kept under Imported" : "placed like downloads"}`;
+  $("ruRetry").classList.toggle("hide", !c.failed);
+  renderRun(); $("runDialog").showModal();
+}
+function renderRun() {
+  const r = runView.run, items = r.items || [];
+  $("ruFilter").replaceChildren(...[["all", "All"], ...Object.entries(RUN_RESULTS)].map(([k, label]) => {
+    const n = k === "all" ? items.length : items.filter((i) => i.result === k).length;
+    const b = document.createElement("button"); b.type = "button"; b.textContent = `${label} ${n}`; b.setAttribute("aria-pressed", String(runView.show === k));
+    b.disabled = !n; b.onclick = () => { runView.show = k; renderRun(); }; return b;
+  }));
+  $("ruList").replaceChildren(...items.filter((i) => runView.show === "all" || i.result === runView.show).map((i) => {
+    const row = document.createElement("div"); row.className = "frow runItem " + i.result;
+    const text = document.createElement("div"); text.className = "text";
+    const t = document.createElement("div"); t.className = "title"; t.textContent = i.artist ? `${i.title} · ${i.artist}` : i.title || i.source.split(/[\\/]/).pop();
+    const a = document.createElement("div"); a.className = "artist"; a.textContent = `${RUN_RESULTS[i.result] || i.result}${i.reason ? ": " + i.reason : ""}`;
+    const f = document.createElement("div"); f.className = "dim small"; f.textContent = (i.to ? "→ " + i.to : "From " + i.source) + (i.kbps ? ` · ${i.kbps} kbps` : "") + (i.fake ? " · sounds converted" : "");
+    text.append(t, a, f); row.append(text); return row;
+  }));
+}
+$("ruRetry").onclick = async () => {
+  try {
+    const job = await postJson(`api/tools/imports/${runView.run.id}/retry`, {});
+    $("runDialog").close(); toolsTab("import"); settings.set("importJob", job.id);
+    follow(job, async (j) => { settings.set("importJob", ""); const r = j.result; $("tStatus").textContent = `${r.copied} copied in · ${r.failed} failed again`; await reload(); loadRuns(); });
+  } catch (e) { toast(e.message); }
+};
 $("tClose").onclick = () => $("toolsDialog").close();
 for (const [t, id] of Object.entries(TOOL_TABS)) $(id).onclick = () => toolsTab(t);
 $("tScan").onclick = async () => {
@@ -3180,11 +3239,14 @@ $("tGo").onclick = async () => {
     if (tools.tab === "import") {
       const picks = tools.scan.items.filter((it) => tools.choice.get(it.n) !== "skip")
         .map((it) => ({ n: it.n, action: tools.choice.get(it.n), ...(tools.names.get(it.n) || {}) }));
-      follow(await postJson("api/tools/import/run", { scan: tools.scanId, picks }), async (j) => {
+      const job = await postJson("api/tools/import/run", { scan: tools.scanId, picks, keepFolders: $("tKeep").checked });
+      settings.set("importJob", job.id);
+      follow(job, async (j) => {
+        settings.set("importJob", "");
         const r = j.result; tools.scan = null; renderTools();
         $("tStatus").textContent = `${r.copied} copied in · ${r.requested} better cop${r.requested === 1 ? "y" : "ies"} requested (see Find music → Requests) · ${r.failed} failed` +
           (r.errors.length ? ": " + r.errors.slice(0, 5).join("; ") : "");
-        await reload();
+        await reload(); loadRuns();
       });
     } else if (tools.tab === "dup") {
       const r = await postJson("api/tools/duplicates", { move: dupExtras() });
