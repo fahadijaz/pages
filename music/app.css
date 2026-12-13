@@ -857,3 +857,15 @@ body.np #letters { display: none; }
 .plOpen { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; text-align: start; min-height: calc(var(--ctl) + 8px); }
 .plOpen small { color: var(--dim); font-weight: 400; font-size: var(--fs-s); }
 #plList h3 { margin: 12px 0 4px; font-size: var(--fs-s); text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+
+/* =========================================== the row under the tabs never overlaps: the count gives way (ellipsis), or takes its own line */
+@media (max-width: 600px) {
+  .bar.sub { flex-wrap: nowrap; }
+  .bar.sub .filters { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  #count, body.np #count { flex: 1 1 0; min-width: 2.5em; max-width: none; margin-left: 4px; text-align: end; }
+  :root[data-size="large"] .bar.sub { flex-wrap: wrap; row-gap: 0; }
+  :root[data-size="large"] #count { flex: 1 1 100%; text-align: start; margin: 0 0 4px; }
+  :root[data-size="large"] .bar.sub .filters { overflow-x: auto; }
+}
+html, body { overscroll-behavior-y: none; }               /* the browser's pull-to-refresh would take the big player's swipe down */
+#scroller, dialog, .flist { overscroll-behavior-y: contain; }

@@ -2385,6 +2385,7 @@ const LONG_TAB = "~long";
 $("groupTabs").replaceChildren(...[["", "Songs"], [LONG_TAB, "Long"], ...Object.entries(GROUPS)].map(([k, label]) => {
   const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.by = k; b.textContent = label;
   b.onclick = () => {
+    if (!pagerSwitch) cleanupPager();
     const kind = k === LONG_TAB ? "long" : "song", by = k === LONG_TAB ? "" : k;
     if (state.kind !== kind) { state.kind = kind; if ($("groupBy").value === by) { state.group = null; state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false); if (!pagerSwitch) slideRows(kind === "long" ? 1 : -1); return; } }
     $("groupBy").value = by; $("groupBy").dispatchEvent(new Event("change"));
@@ -2534,6 +2535,7 @@ function swipeSong(dir, box) {
 //  - a pull that starts on the window's top strip (handle and title) always may close;
 //  - a pull that starts on a list may close only if nothing in the window can scroll, or the list has rested at its top for a
 //    moment; a swipe that has just scrolled the list to its top only stops there. Such a pull also has to go further.
+const DRAG_WATCH_MS = 600, DRAG_IDLE_MS = 3000;          // a drag whose finger has not moved for this long is ended
 const PULL_ZONE_PX = 76, PULL_REST_MS = 900, PULL_FAR = 1.7;
 let lastScroll = 0;
 document.addEventListener("scroll", () => { lastScroll = Date.now(); }, { capture: true, passive: true });
@@ -2562,6 +2564,10 @@ const clear = (els) => { for (const el of els) { el.style.transition = el.style.
 const tabCan = (dir) => { const tabs = [...$("groupTabs").children].filter((b) => !b.classList.contains("hide")), at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); return !!tabs[at + dir]; };
 let panelInstant = false, pagerSwitch = false;
 document.addEventListener("touchstart", (e) => {
+  if (swipe?.drag && !swipe.drag.ended) {                          // another finger landed while dragging: that drag ends here
+    if (e.touches.length > 1) return;
+    endDrag(swipe.drag);
+  }
   const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
   swipe = { n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
             zone: dlg ? "dialog" : t.closest?.("#player") ? "player" : t.closest?.("#scroller, #banner") ? "list" : "",
@@ -2579,8 +2585,24 @@ document.addEventListener("touchstart", (e) => {
 }, { passive: true });
 /** Start following the finger: which elements move, along which axis, and what a commit does. */
 function startDrag(kind, dx0 = 0) {
+  const d = startDragNow(kind, dx0);
+  d.track = swipe?.track; d.box = swipe?.box; d.moved = Date.now();
+  // a drag must always end: if its finger's end never arrives (a second finger, the system's back gesture, the browser taking over),
+  // it is ended from here, so no half-moved list or leftover copy of the list stays on the screen
+  d.watch = setInterval(() => { if (d.ended) clearInterval(d.watch); else if (!swipe || swipe.drag !== d || Date.now() - d.moved > DRAG_IDLE_MS) endDrag(d); }, DRAG_WATCH_MS);
+  return d;
+}
+/** Remove copies of the list left by a page-turn swipe and put the list back in place (when no drag is running). */
+function cleanupPager() {
+  if (swipe?.drag && !swipe.drag.ended) return;
+  for (const el of document.querySelectorAll(".pagerPage")) el.remove();
+  clear([scroller, rowsBox, $("banner")]);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (swipe?.drag) endDrag(swipe.drag); swipe = null; cleanupPager(); } });
+function startDragNow(kind, dx0) {
   const W = innerWidth, H = innerHeight, list = [rowsBox, $("banner")];
   const d = { kind, els: [], size: W, axis: "x", canNeg: true, canPos: true };
+  if (kind === "tabs") for (const el of document.querySelectorAll(".pagerPage")) el.remove();
   if (kind === "tabs" && tabCan(dx0 < 0 ? 1 : -1)) {               // like turning a page: the next tab slides in beside the one leaving
     const dir = dx0 < 0 ? 1 : -1, box = scroller.getBoundingClientRect(), page = scroller.cloneNode(true), was = scroller.scrollTop;
     for (const el of page.querySelectorAll("[id]")) el.removeAttribute("id");
@@ -2606,6 +2628,7 @@ function startDrag(kind, dx0 = 0) {
   return d;
 }
 function moveDrag(d, dx, dy) {
+  d.moved = Date.now();
   const raw = d.axis === "x" ? dx : dy, off = followFinger(raw, d.canNeg, d.canPos);
   d.off = raw;
   if (d.kind === "pager") {                                          // both pages move together, the gap between them closed
@@ -2617,7 +2640,9 @@ function moveDrag(d, dx, dy) {
   place2(d.els, d.axis === "x" ? `translateX(${off}px)` : `translateY(${off}px)`, d.kind === "panelDown" ? undefined : fade);
 }
 function endDrag(d) {
-  const v = swipe.track.speed(), sp = d.axis === "x" ? v.vx : v.vy, off = d.off || 0;
+  if (d.ended) return;
+  d.ended = true; clearInterval(d.watch);
+  const v = (d.track || swipe?.track)?.speed() || { vx: 0, vy: 0 }, sp = d.axis === "x" ? v.vx : v.vy, off = d.off || 0;
   const dir = d.kind === "panelUp" ? decide(off, sp, d.size, true, false) : decide(off, sp, d.size, d.canNeg, d.canPos);
   const ms = (left) => settleMs(left, d.size), back = () => settle(d.els, "", undefined, ms(off), () => clear(d.els));
   if (d.kind === "panelUp") {
@@ -2637,7 +2662,7 @@ function endDrag(d) {
   }
   if (!dir) { back(); return; }
   const W = d.size, away = d.axis === "x" ? `translateX(${dir * W}px)` : `translateY(${dir * W}px)`;
-  if (d.kind === "song") { d.els[0].style.willChange = ""; swipeSong(dir < 0 ? 1 : -1, swipe.box); return; }   // carries on from where the finger left it
+  if (d.kind === "song") { d.els[0].style.willChange = ""; swipeSong(dir < 0 ? 1 : -1, d.box); return; }   // carries on from where the finger left it
   if (d.kind === "panelDown") {
     settle(d.els, `translateY(${d.size}px)`, undefined, ms(d.size - off), () => {
       clear(d.els); panelInstant = true; setPanel(false); panelInstant = false;
