@@ -8,6 +8,7 @@ import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
 import { failedHelp, embedUrl } from "./find.js";
+import { rankLists, noteUse } from "./playback.js";
 import { tapAction, PLAY_DELAY_MS, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
 import { stationFrom } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
@@ -368,9 +369,15 @@ function slideRows(dir) {
   if (calm()) return;
   rowsBox.animate([{ transform: dir ? `translateX(${dir * 22}%)` : "scale(.97)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 340, easing: SPRING });
 }
-function toast(text) {
-  $("toast").textContent = text; $("toast").classList.add("show");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3000);
+const TOAST_MS = 3000, TOAST_ACTION_MS = 5000;
+/** A short message; with an action ({label, run}) it carries a button and stays a little longer. */
+function toast(text, action) {
+  $("toast").textContent = text; $("toast").classList.add("show"); $("toast").classList.toggle("act", !!action);
+  if (action) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = action.label;
+    b.onclick = () => { $("toast").classList.remove("show"); action.run(); }; $("toast").append(" ", b);
+  }
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), action ? TOAST_ACTION_MS : TOAST_MS);
 }
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const initials = (song) => (song.artist || song.title || "?").trim().slice(0, 2).toUpperCase();
@@ -578,13 +585,15 @@ function rowFor(song, i) {
   fav.setAttribute("aria-label", song.fav ? "Remove from favourites" : "Add to favourites"); fav.innerHTML = svg(song.fav ? "heart" : "heartOff");
   const more = document.createElement("button");
   more.className = "icon"; more.dataset.act = "more"; more.setAttribute("aria-label", "More for " + song.title); more.innerHTML = svg("more");
+  const add = document.createElement("button");
+  add.className = "icon add"; add.dataset.act = "add"; add.setAttribute("aria-label", "Add " + song.title + " to a playlist"); add.title = "Add to a playlist (hold: the last one)"; add.innerHTML = svg("plus");
   if (state.selecting) {
     const pick = document.createElement("input"); pick.type = "checkbox"; pick.className = "pick"; pick.dataset.act = "pick";
     pick.checked = state.picked.has(song.id); pick.setAttribute("aria-label", "Select " + song.title);
     pick.onchange = () => togglePick(song.id, pick.checked);
     row.append(pick);
   }
-  row.append(cover, text, ...chips, dur, fav, more);
+  row.append(cover, text, ...chips, dur, fav, add, more);
   return row;
 }
 scroller.addEventListener("scroll", () => { if (!drawPending) { drawPending = true; requestAnimationFrame(() => draw(false)); } }, { passive: true });
@@ -603,6 +612,7 @@ rowsBox.addEventListener("click", (e) => {
   const song = state.byId.get(row.dataset.id); if (!song) return;
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "pick") return;
+  if (act === "add") { if (rowHold.id === song.id) rowHold.id = ""; else openQuick([song.id]); return; }
   if (act === "fav") toggleFav(song);
   else if (act === "more") openSongMenu(song);
   else if (state.selecting) togglePick(song.id);
@@ -708,15 +718,78 @@ $("pdExport").onclick = () => {
   download(pl.name.replace(/[\\/:*?"<>|]+/g, " ").trim() + ".m3u8", m3u(songs), "audio/x-mpegurl");
   toast("Saved. Put the file in the music folder next to the songs to use it in other players.");
 };
+// ---------- adding to playlists: the ones used last are one tap away ----------
+const QUICK_LISTS = 4, LIST_SEARCH_FROM = 8;
+let listUse = {};
+const holds = (pl, ids) => ids.every((id) => pl.ids.includes(id));
+const what = (ids) => (ids.length === 1 ? (state.byId.get(ids[0])?.title || "") : `${ids.length} songs`);
+/** Add to a playlist (or take out when all are in it already), remember the use, offer Undo. */
+async function toggleInList(listId, ids, { stay } = {}) {
+  const pl = state.lists.find((p) => p.id === listId); if (!pl || !ids.length) return;
+  const before = pl.ids, out = holds(pl, ids);
+  let next = state.lists;
+  if (out) for (const id of ids) next = playlists.take(next, listId, id); else next = playlists.add(next, listId, ids);
+  await saveLists(next);
+  if (!out) { listUse = noteUse(listUse, listId); settings.set("playlistUse", listUse); }
+  toast(out ? `Taken out of ${pl.name}` : `Added to ${pl.name}`, { label: "Undo", run: async () => {
+    await saveLists(state.lists.map((p) => (p.id === listId ? { ...p, ids: before } : p))); refresh(false); } });
+  refresh(false);
+  if (stay) openQuick(ids);
+}
+function openQuick(ids) {
+  ids = ids.filter((id) => state.byId.has(id)); if (!ids.length) return;
+  state.addIds = ids; $("qkInfo").textContent = what(ids);
+  const order = rankLists(state.lists, listUse).slice(0, QUICK_LISTS);
+  $("qkChips").replaceChildren(...order.map((id) => {
+    const pl = state.lists.find((p) => p.id === id), b = document.createElement("button"); b.type = "button";
+    const inIt = holds(pl, ids); b.setAttribute("aria-pressed", String(inIt));
+    b.textContent = (inIt ? "✓ " : "") + pl.name; b.title = inIt ? "Tap to take out" : "Tap to add";
+    b.onclick = () => { $("quickDialog").close(); toggleInList(id, ids); };
+    return b;
+  }));
+  if (!$("quickDialog").open) $("quickDialog").showModal();
+}
+$("qkAll").onclick = () => { $("quickDialog").close(); openAddTo(state.addIds); };
+$("qkNew").onclick = () => { $("quickDialog").close(); openAddTo(state.addIds); focusField($("atName")); };
+/** A long press on + adds to the playlist used last, without a window. */
+async function addToLast(ids) {
+  const last = rankLists(state.lists, listUse)[0];
+  if (!last) { openQuick(ids); return; }
+  const pl = state.lists.find((p) => p.id === last);
+  if (holds(pl, ids)) { toast(`Already in ${pl.name}`); return; }
+  navigator.vibrate?.(15); toggleInList(last, ids);
+}
+function holdButton(el, ids, short) {
+  let timer = 0, held = false;
+  el.addEventListener("pointerdown", () => { held = false; timer = setTimeout(() => { held = true; addToLast(ids()); }, LONG_PRESS_MS); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) el.addEventListener(ev, () => clearTimeout(timer));
+  el.addEventListener("click", (e) => { if (held) { e.stopPropagation(); e.preventDefault(); held = false; return; } short(); });
+}
+$("npAdd").innerHTML = svg("plus");
+holdButton($("npAdd"), () => (state.current ? [state.current] : []), () => state.current && openQuick([state.current]));
+rowsBox.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest('[data-act="add"]'); if (!b) return;
+  const id = b.closest(".row").dataset.id;
+  rowHold.timer = setTimeout(() => { rowHold.id = id; addToLast([id]); }, LONG_PRESS_MS);
+});
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) rowsBox.addEventListener(ev, () => clearTimeout(rowHold.timer));
+const rowHold = { timer: 0, id: "" };
 function openAddTo(ids) {
   state.addIds = ids;
-  $("atInfo").textContent = ids.length === 1 ? (state.byId.get(ids[0])?.title || "") : `${ids.length} songs`;
-  const box = $("atList"); box.replaceChildren();
-  for (const pl of state.lists) {
-    const b = document.createElement("button"); b.className = "big"; b.textContent = `${pl.name}  ·  ${pl.ids.length}`;
-    b.onclick = async () => { await saveLists(playlists.add(state.lists, pl.id, state.addIds)); $("addToDialog").close(); toast("Added to " + pl.name); refresh(false); };
-    box.append(b);
-  }
+  $("atInfo").textContent = what(ids);
+  const search = state.lists.length > LIST_SEARCH_FROM; $("atSearch").classList.toggle("hide", !search); $("atSearch").value = "";
+  const draw = () => {
+    const q = fold($("atSearch").value.trim());
+    const box = $("atList"); box.replaceChildren();
+    for (const id of rankLists(state.lists, listUse)) {
+      const pl = state.lists.find((p) => p.id === id); if (q && !fold(pl.name).includes(q)) continue;
+      const inIt = holds(pl, ids), b = document.createElement("button"); b.className = "big"; b.setAttribute("aria-pressed", String(inIt));
+      b.textContent = `${inIt ? "✓ " : ""}${pl.name}  ·  ${pl.ids.length}`; b.title = inIt ? "Tap to take out" : "Tap to add";
+      b.onclick = async () => { $("addToDialog").close(); await toggleInList(id, ids); };
+      box.append(b);
+    }
+  };
+  $("atSearch").oninput = draw; draw();
   $("atName").value = "";
   $("addToDialog").showModal();
 }
@@ -785,7 +858,7 @@ $("edSave").onclick = async () => {
   $("edSave").disabled = false;
 };
 $("sdNext").onclick = () => { const id = state.menuFor; $("songDialog").close(); addToQueue([id], true); };
-$("sdAddTo").onclick = () => { const id = state.menuFor; $("songDialog").close(); openAddTo([id]); };
+$("sdAddTo").onclick = () => { const id = state.menuFor; $("songDialog").close(); openQuick([id]); };
 $("sdArtist").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) openArtist(s.artist); };
 $("sdSource").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s && s.source) window.open(s.source, "_blank", "noopener"); };
 $("sdQueue").onclick = () => { const id = state.menuFor; $("songDialog").close(); addToQueue([id], false); };
@@ -2281,7 +2354,7 @@ $("selAll").onclick = () => { for (const s of state.shown) state.picked.add(s.id
 $("selNone").onclick = () => { state.picked.clear(); renderSel(); draw(true); };
 $("selNext").onclick = () => selDo((ids) => addToQueue(ids, true));
 $("selQueue").onclick = () => selDo((ids) => addToQueue(ids, false));
-$("selList").onclick = () => selDo((ids) => openAddTo(ids));
+$("selList").onclick = () => selDo((ids) => openQuick(ids));
 $("selKeep").onclick = () => selDo((ids) => kept.keep(ids.map((id) => state.byId.get(id)).filter(Boolean)));
 $("selectBtn").innerHTML = svg("check");
 $("selDone").onclick = () => setSelecting(false);
@@ -3190,6 +3263,7 @@ async function start() {
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
+  listUse = await settings.get("playlistUse", {});
   await loadPlaying();
   if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);

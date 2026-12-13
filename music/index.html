@@ -100,6 +100,7 @@
       <div id="npTimeS" class="dim"></div>
     </button>
     <div id="npTime">0:00 / 0:00</div>
+    <button id="npAdd" class="icon" aria-label="Add to a playlist" title="Add to a playlist (hold: the last one)"></button>
     <button id="npFav" class="icon fav" aria-label="Add to favourites" aria-pressed="false" title="Favourite (F)"></button>
     <button id="queueBtn" class="icon" aria-label="Up next" title="Up next (Q)"><span id="queueN" class="badge hide"></span></button>
     <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
@@ -538,9 +539,17 @@
   <div class="actions"><button id="plClose">Close</button></div>
 </dialog>
 
+<dialog id="quickDialog">
+  <h2>Add to playlist</h2>
+  <p id="qkInfo" class="dim"></p>
+  <div id="qkChips" class="qkChips"></div>
+  <div class="bar wrap"><button id="qkAll">All playlists…</button><button id="qkNew">New playlist</button></div>
+</dialog>
+
 <dialog id="addToDialog">
   <h2>Add to playlist</h2>
   <p id="atInfo" class="dim"></p>
+  <input id="atSearch" type="search" class="hide" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off">
   <div id="atList" class="choices column"></div>
   <label class="line">New playlist
     <input id="atName" type="text" autocomplete="off" placeholder="Name">
