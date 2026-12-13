@@ -140,6 +140,7 @@
 <dialog id="queueDialog">
   <h2>Up next</h2>
   <p id="quStation" class="status hide"><span id="quStationText"></span> <button id="quStationStop" class="link">Stop the station</button></p>
+  <div id="quRecent" class="hide"><b>Recent stations</b><div id="quRecentList" class="qkChips"></div></div>
   <p id="quInfo" class="dim"></p>
   <div id="quList" class="flist" tabindex="0" role="region" aria-label="Up next"></div>
   <div class="actions"><button id="quClear" class="danger">Clear</button><button id="quClose">Close</button></div>
@@ -537,6 +538,17 @@
     <button id="plCreate" class="primary">Create</button>
   </label>
   <div class="actions"><button id="plClose">Close</button></div>
+</dialog>
+
+<dialog id="stationDialog">
+  <h2 id="stTitle">Station</h2>
+  <div class="choices column">
+    <button id="stRefresh" class="big">New picks</button>
+    <button id="stSame" class="big" aria-pressed="false">Same language only</button>
+    <button id="stSave" class="big">Save as a playlist</button>
+    <button id="stNew" class="big hide">Find new songs like this</button>
+    <button id="stStop" class="big danger">Stop the station</button>
+  </div>
 </dialog>
 
 <dialog id="quickDialog">

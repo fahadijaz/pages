@@ -381,7 +381,13 @@ function toast(text, action) {
 }
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const initials = (song) => (song.artist || song.title || "?").trim().slice(0, 2).toUpperCase();
-const currentList = () => state.lists.find((p) => p.id === state.playlistId) || null;
+function currentList() {
+  if (state.playlistId === STATION_ID && station.seed) {
+    const seed = state.byId.get(station.seed);
+    return { id: STATION_ID, station: true, name: seed ? seed.title : "Station", ids: station.list };
+  }
+  return state.lists.find((p) => p.id === state.playlistId) || null;
+}
 function download(name, text, type) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
@@ -474,9 +480,9 @@ function showBanner(pl) {
   const on = !!(state.artist || pl || folder);
   $("banner").classList.toggle("hide", !on);
   if (!on) return;
-  $("bTitle").textContent = pl ? "Playlist: " + pl.name : folder ? `${GROUP_ONE[state.groupBy]}: ${state.group}` : state.artist;
+  $("bTitle").textContent = pl ? (pl.station ? "📻 Station · " : "Playlist: ") + pl.name : folder ? `${GROUP_ONE[state.groupBy]}: ${state.group}` : state.artist;
   const n = state.shown.length;
-  $("bInfo").textContent = `${n} song${n === 1 ? "" : "s"}` + (pl || folder ? "" : " in your library");
+  $("bInfo").textContent = pl && pl.station ? `${n} songs like it · more are added as it plays` : `${n} song${n === 1 ? "" : "s"}` + (pl || folder ? "" : " in your library");
   $("bClose").title = folder ? `Back to all ${GROUPS[state.groupBy].toLowerCase()}` : "Back to all songs"; $("bClose").setAttribute("aria-label", $("bClose").title);
   $("bMore").classList.toggle("hide", !pl);
   $("bPlay").disabled = $("bShuffle").disabled = !n;
@@ -550,7 +556,8 @@ function draw(force) {
 }
 function rowFor(song, i) {
   const row = document.createElement("div");
-  row.className = "row" + (song.id === state.current ? " playing" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "") + (tap.pending === song.id ? " arming" : "");
+  const stationRow = state.playlistId === STATION_ID && stationPlaying() ? station.list.indexOf(song.id) : -1;
+  row.className = "row" + (song.id === state.current ? " playing" : "") + (stationRow >= 0 && stationRow < station.list.indexOf(state.current) ? " played" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "") + (tap.pending === song.id ? " arming" : "");
   row.style.top = i * ROW + "px";
   row.dataset.id = song.id;
   const cover = document.createElement("div");
@@ -672,7 +679,7 @@ $("bShuffle").onclick = () => {
   if (!state.shuffle) toggleShuffle();
   startFrom(state.shown[Math.floor(Math.random() * state.shown.length)].id);
 };
-$("bMore").onclick = () => { const pl = currentList(); if (pl) openPlaylistMenu(pl); };
+$("bMore").onclick = () => { const pl = currentList(); if (pl && pl.station) openStationMenu(); else if (pl) openPlaylistMenu(pl); };
 
 // ---------- playlists ----------
 async function saveLists(list) {
@@ -1055,8 +1062,8 @@ $("ytKeyOff").onclick = () => { yt.own = ""; yt.key = (site && site.youtubeApiKe
 
 function goNext(manual) {
   if (!state.current) return;
-  if (station.seed && state.upNext.length < STATION_LOW && !stationMore() && !state.upNext.length) {      // the station ran dry: start it over
-    station.used = new Set([station.seed]); stationMore();
+  if (stationPlaying() && station.list.length - station.list.indexOf(state.current) <= STATION_REFILL && !stationMore()) {
+    station.used = new Set(station.list.slice(-STATION_REFILL)); stationMore();          // the library ran dry: start over, avoiding the last few
   }
   let id = state.upNext.shift();
   if (!id) id = nextId(state.order, state.current, { shuffle: state.shuffle, repeat: state.repeat, manual, played: state.played,
@@ -1760,23 +1767,69 @@ async function newSongsLike(song) {
 }
 
 // ---------- station: an endless queue of songs like one song, from your own library ----------
-const station = { seed: null, used: new Set() };
-const STATION_LOW = 3;                  // fewer songs than this left in the queue: more are added
+// ---------- station: a growing list of songs like one song, shown as its own view ----------
+const STATION_ID = "station", STATION_REFILL = 5, STATIONS_KEPT = 5;
+const station = { seed: null, list: [], used: new Set(), sameLang: false, recent: [] };
+/** Add songs like the seed to the end of the station's list. Returns how many were added. */
 function stationMore() {
   const seed = station.seed && state.byId.get(station.seed); if (!seed) { station.seed = null; return 0; }
-  const ids = stationFrom(seed, state.all.filter((s) => kindNow(s) === kindNow(seed)), { skip: station.used, weight: (s) => shuffleWeight(habits[habitKey(s)]) });
+  const langs = new Set(seed.langs || []);
+  const pool = state.all.filter((s) => kindNow(s) === kindNow(seed) && (!station.sameLang || (s.langs || []).some((l) => langs.has(l))));
+  const ids = stationFrom(seed, pool, { skip: station.used, weight: (s) => shuffleWeight(habits[habitKey(s)]) });
   for (const id of ids) station.used.add(id);
-  state.upNext.push(...ids); updateQueueBadge();
+  station.list.push(...ids);
+  if (stationPlaying()) state.order = station.list.slice();
+  if (state.playlistId === STATION_ID) refresh(false);
   return ids.length;
 }
+const stationPlaying = () => !!station.seed && station.list.includes(state.current);
 function startStation(song) {
-  station.seed = song.id; station.used = new Set([song.id]); state.upNext = [];
-  const n = stationMore();
-  if (!n) { station.seed = null; toast("Nothing in your library is like this song yet"); return; }
-  if (state.current !== song.id) playSong(song.id);
-  toast(`Station from ${song.title}: songs like it play next`);
+  station.seed = song.id; station.list = [song.id]; station.used = new Set([song.id]);
+  if (!stationMore()) { station.seed = null; station.list = []; toast("Nothing in your library is like this song yet"); return; }
+  station.recent = [song.id, ...station.recent.filter((id) => id !== song.id)].slice(0, STATIONS_KEPT); settings.set("stations", station.recent);
+  state.artist = ""; state.group = null; state.playlistId = STATION_ID; scroller.scrollTop = 0; refresh(false); slideRows(1);
+  state.order = station.list.slice(); state.played.clear();
+  if (state.shuffle) toggleShuffle();
+  if (state.current !== song.id || player.paused) playSong(song.id);
 }
-function stopStation(quiet) { if (!station.seed) return; station.seed = null; if (!quiet) toast("Station stopped"); renderQueue(); }
+function stopStation(quiet) {
+  if (!station.seed) return;
+  station.seed = null; station.list = [];
+  if (state.playlistId === STATION_ID) { state.playlistId = ""; refresh(false); slideRows(-1); }
+  if (!quiet) toast("Station stopped");
+  renderQueue();
+}
+/** New picks after the song now playing (or the seed). */
+function refreshStation() {
+  const keep = stationPlaying() ? state.current : station.seed;
+  station.list = [keep]; station.used = new Set([station.seed, keep]); stationMore();
+}
+async function saveStation() {
+  const seed = state.byId.get(station.seed); if (!seed) return;
+  const id = newId(), name = `Station: ${seed.title}`;
+  await saveLists(playlists.add(playlists.create(state.lists, id, name), id, station.list));
+  toast(`Saved as "${name}"`);
+}
+function openStationMenu() {
+  const seed = state.byId.get(station.seed); if (!seed) return;
+  $("stTitle").textContent = "Station from " + seed.title;
+  $("stSame").setAttribute("aria-pressed", String(station.sameLang));
+  $("stNew").classList.toggle("hide", !find.canCollect);
+  $("stationDialog").showModal();
+}
+$("stRefresh").onclick = () => { $("stationDialog").close(); refreshStation(); toast("New picks"); };
+$("stSave").onclick = () => { $("stationDialog").close(); saveStation(); };
+$("stSame").onclick = () => { station.sameLang = !station.sameLang; $("stSame").setAttribute("aria-pressed", String(station.sameLang)); refreshStation(); };
+$("stNew").onclick = () => { $("stationDialog").close(); const s = state.byId.get(station.seed); if (s) newSongsLike(s); };
+$("stStop").onclick = () => { $("stationDialog").close(); stopStation(); };
+function renderRecentStations() {
+  const ids = station.recent.filter((id) => state.byId.has(id));
+  $("quRecent").classList.toggle("hide", !ids.length);
+  $("quRecentList").replaceChildren(...ids.map((id) => {
+    const s = state.byId.get(id), b = document.createElement("button"); b.type = "button"; b.textContent = "📻 " + s.title;
+    b.onclick = () => { $("queueDialog").close(); startStation(s); }; return b;
+  }));
+}
 $("sdStation").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) { if (station.seed === s.id) stopStation(); else startStation(s); } };
 $("sdKind").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) setKind(s, kindNow(s) === "long" ? "song" : "long"); };
 $("sdStationNew").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) newSongsLike(s); };
@@ -2319,11 +2372,12 @@ function renderQueue() {
     "Empty. Use Play next or Add to play queue in a song's menu." + (nextUp ? ` Next in the list: ${nextUp.title}.` : "");
   $("quClear").disabled = !rows.length;
   const seed = station.seed && state.byId.get(station.seed);
-  $("quStation").classList.toggle("hide", !seed); if (seed) $("quStationText").textContent = `Station from ${seed.title}: more songs like it are added as these play.`;
+  $("quStation").classList.toggle("hide", !seed); if (seed) $("quStationText").textContent = `Playing a station from ${seed.title}.`;
+  renderRecentStations();
 }
 $("queueBtn").onclick = () => { renderQueue(); $("queueDialog").showModal(); };
 $("quClose").onclick = () => $("queueDialog").close();
-$("quClear").onclick = () => { state.upNext = []; stopStation(true); updateQueueBadge(); };
+$("quClear").onclick = () => { state.upNext = []; updateQueueBadge(); };
 
 // ---------- select several songs ----------
 function setSelecting(on) {
@@ -3263,7 +3317,7 @@ async function start() {
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
-  listUse = await settings.get("playlistUse", {});
+  listUse = await settings.get("playlistUse", {}); station.recent = await settings.get("stations", []);
   await loadPlaying();
   if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
   const setup = /[#&]setup=([\w-]+)/.exec(location.hash);

@@ -636,3 +636,5 @@ body.np .speed { display: inline-flex; align-items: center; justify-content: cen
 #toast button { background: transparent; border: 0; color: var(--accent); font-weight: 700; min-height: var(--ctl-s); padding: 0 6px; }
 .row .icon.add { color: var(--dim); }
 @media (max-width: 420px) { .row .dur { display: none; } }
+.row.played .title, .row.played .artist { opacity: .5; }
+#quRecent b { display: block; margin: 8px 0 4px; font-size: var(--fs-s); }
