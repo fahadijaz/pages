@@ -9,6 +9,7 @@ import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
 import { failedHelp, embedUrl } from "./find.js";
 import { rankLists, noteUse } from "./playback.js";
+import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
 import { tapAction, PLAY_DELAY_MS, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
 import { stationFrom } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
@@ -1998,7 +1999,7 @@ function setPanel(open, side, remember = true) {
     document.body.classList.toggle("np-left", open && panel.side === "left"); document.body.classList.toggle("np-right", open && panel.side === "right");
     requestAnimationFrame(() => { readRow(); refreshHeights(); });
   };
-  if (calm() || was === open && wasSide === panel.side) apply();
+  if (calm() || panelInstant || was === open && wasSide === panel.side) apply();
   else if (open) {                                        // rises (or slides in from its side); a change of side slides in from the new one
     apply(); el.animate([{ transform: panelAway(), opacity: 0.6 }, { transform: "none", opacity: 1 }], { duration: 420, easing: SPRING });
   } else {                                                // leaves the way it came, then the bar comes up
@@ -2077,13 +2078,25 @@ function pullToClose(e, dlg) {
   if (!scrolls) return 1;
   return Date.now() - lastScroll > PULL_REST_MS ? PULL_FAR : 0;
 }
+// Elements moved by a drag go back to their own styles afterwards.
+function place2(els, transform, opacity) { for (const el of els) { el.style.transition = "none"; el.style.transform = transform; el.style.opacity = opacity === undefined ? "" : String(opacity); } }
+/** Move elements to a transform with the spring, then run done (instantly with Movement off). */
+function settle(els, transform, opacity, ms, done) {
+  if (calm()) { place2(els, "", undefined); done?.(); return; }
+  for (const el of els) { el.style.transition = `transform ${ms}ms ${SPRING}, opacity ${ms}ms`; el.style.transform = transform; el.style.opacity = opacity === undefined ? "" : String(opacity); }
+  setTimeout(() => { if (done) done(); }, ms);
+}
+const clear = (els) => { for (const el of els) { el.style.transition = el.style.transform = el.style.opacity = el.style.willChange = ""; } };
+const tabCan = (dir) => { const tabs = [...$("groupTabs").children], at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); return !!tabs[at + dir]; };
+let panelInstant = false;
 document.addEventListener("touchstart", (e) => {
   const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
   swipe = { n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
             zone: dlg ? "dialog" : t.closest?.("#player") ? "player" : t.closest?.("#scroller, #banner") ? "list" : "",
             dlg: dlg && pullToClose(e, dlg) ? dlg : null, far: dlg ? pullToClose(e, dlg) || 1 : 1,
             inside: !$("banner").classList.contains("hide"), listTop: scroller.scrollTop <= 0 && Date.now() - lastScroll > PULL_REST_MS,
-            box: $("player").querySelector(".now") };
+            box: $("player").querySelector(".now"), track: new Tracker(), drag: null };
+  swipe.track.add(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
   clearTimeout(swipe.press);
   const row = !dlg && e.touches.length === 1 && !state.selecting && t.closest?.("#rows .row");
   if (row && !t.closest("button, input")) swipe.press = setTimeout(() => {            // long press: start selecting with this row
@@ -2091,9 +2104,58 @@ document.addEventListener("touchstart", (e) => {
     if (row.dataset.group !== undefined) { for (const id of folderIds(row.dataset.group)) state.picked.add(id); renderSel(); draw(true); } else togglePick(row.dataset.id, true);
   }, LONG_PRESS_MS);
 }, { passive: true });
+/** Start following the finger: which elements move, along which axis, and what a commit does. */
+function startDrag(kind) {
+  const W = innerWidth, H = innerHeight, list = [rowsBox, $("banner")];
+  const d = { kind, els: [], size: W, axis: "x", canNeg: true, canPos: true };
+  if (kind === "tabs") Object.assign(d, { els: [rowsBox], canNeg: tabCan(1), canPos: tabCan(-1) });
+  else if (kind === "back") Object.assign(d, { els: list, canNeg: false });
+  else if (kind === "pullBack") Object.assign(d, { els: list, axis: "y", size: H * 0.5, canNeg: false });
+  else if (kind === "song") Object.assign(d, { els: [swipe.box] });
+  else if (kind === "panelDown") Object.assign(d, { els: [$("player")], axis: "y", size: $("player").offsetHeight || H, canNeg: false });
+  else if (kind === "panelUp") {                                    // the big player opens at once, below the screen, and rises with the finger
+    panelInstant = true; setPanel(true); panelInstant = false;
+    Object.assign(d, { els: [$("player")], axis: "y", size: $("player").offsetHeight || H, canPos: false, base: $("player").offsetHeight || H });
+  }
+  for (const el of d.els) el.style.willChange = "transform, opacity";
+  return d;
+}
+function moveDrag(d, dx, dy) {
+  const raw = d.axis === "x" ? dx : dy, off = followFinger(raw, d.canNeg, d.canPos);
+  d.off = raw;
+  if (d.kind === "panelUp") { place2(d.els, `translateY(${Math.max(0, d.base + off)}px)`); return; }
+  const fade = Math.max(0.35, 1 - Math.abs(off) / (d.size * 1.4));
+  place2(d.els, d.axis === "x" ? `translateX(${off}px)` : `translateY(${off}px)`, d.kind === "panelDown" ? undefined : fade);
+}
+function endDrag(d) {
+  const v = swipe.track.speed(), sp = d.axis === "x" ? v.vx : v.vy, off = d.off || 0;
+  const dir = d.kind === "panelUp" ? decide(off, sp, d.size, true, false) : decide(off, sp, d.size, d.canNeg, d.canPos);
+  const ms = (left) => settleMs(left, d.size), back = () => settle(d.els, "", undefined, ms(off), () => clear(d.els));
+  if (d.kind === "panelUp") {
+    if (dir < 0) settle(d.els, "translateY(0)", undefined, ms(d.base + off), () => clear(d.els));
+    else settle(d.els, `translateY(${d.base}px)`, undefined, ms(-off), () => { clear(d.els); panelInstant = true; setPanel(false); panelInstant = false; });
+    return;
+  }
+  if (!dir) { back(); return; }
+  const W = d.size, away = d.axis === "x" ? `translateX(${dir * W}px)` : `translateY(${dir * W}px)`;
+  if (d.kind === "song") { d.els[0].style.willChange = ""; swipeSong(dir < 0 ? 1 : -1, swipe.box); return; }   // carries on from where the finger left it
+  if (d.kind === "panelDown") {
+    settle(d.els, `translateY(${d.size}px)`, undefined, ms(d.size - off), () => {
+      clear(d.els); panelInstant = true; setPanel(false); panelInstant = false;
+      if (!calm()) $("player").animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 260, easing: SPRING });
+    });
+    return;
+  }
+  settle(d.els, away, 0, ms(W - Math.abs(off)), () => {          // leaves that side; the next view comes in from the other side
+    clear(d.els);
+    if (d.kind === "tabs") stepTab(dir < 0 ? 1 : -1); else $("bClose").click();
+    if (!calm()) rowsBox.animate([{ transform: d.axis === "x" ? `translateX(${-dir * 30}%)` : "translateY(-12%)", opacity: 0.3 }, { transform: "none", opacity: 1 }], { duration: 280, easing: SPRING });
+  });
+}
 document.addEventListener("touchmove", (e) => {
   if (!swipe) return;
   const dx = e.touches[0].clientX - swipe.x[0], dy = e.touches[0].clientY - swipe.y;
+  swipe.track.add(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
   if (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START) clearTimeout(swipe.press);
   if (swipe.done || e.touches.length !== swipe.n) return;
   if (swipe.n === 2) {
@@ -2102,31 +2164,27 @@ document.addEventListener("touchmove", (e) => {
     return;
   }
   if (swipe.n !== 1) return;
-  if (!swipe.mode && (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START)) swipe.mode = Math.abs(dx) > Math.abs(dy) ? "x" : "y";    // the first clear direction decides
-  if (swipe.zone === "player" && state.current) {
-    if (swipe.mode === "x") { swipe.box.style.transition = "none"; swipe.box.style.transform = `translateX(${dx}px)`; swipe.box.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / 400)); swipe.dx = dx; }
-    else if (swipe.mode === "y" && panel.open && dy > SWIPE_PX * 1.3) { swipe.done = true; setPanel(false); }
-    else if (swipe.mode === "y" && !panel.open && dy < -SWIPE_PX * 0.7) { swipe.done = true; setPanel(true); }
-  } else if (swipe.zone === "list") {
-    if (swipe.mode === "x" && Math.abs(dx) > SWIPE_PX && Math.abs(dy) < SWIPE_PX * 0.7) {
-      swipe.done = true;
-      if (swipe.inside) { if (dx > 0) $("bClose").click(); } else stepTab(dx < 0 ? 1 : -1);
-    } else if (swipe.mode === "y" && swipe.inside && swipe.listTop && !state.selecting && dy > SWIPE_PX * 1.5) { swipe.done = true; $("bClose").click(); }
-  } else if (swipe.zone === "dialog" && swipe.dlg && swipe.mode === "y" && dy > 0) {
+  if (!swipe.mode && (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START)) {     // the first clear direction decides what moves
+    swipe.mode = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    let kind = "";
+    if (swipe.zone === "player" && state.current) kind = swipe.mode === "x" ? "song" : panel.open ? (dy > 0 ? "panelDown" : "") : dy < 0 ? (narrow() ? "panelUp" : "panelOpen") : "";
+    else if (swipe.zone === "list" && !state.selecting) kind = swipe.mode === "x" ? (swipe.inside ? "back" : "tabs") : swipe.inside && swipe.listTop && dy > 0 ? "pullBack" : "";
+    if (kind === "panelOpen") { swipe.done = true; setPanel(true); return; }
+    if (kind) swipe.drag = startDrag(kind);
+  }
+  if (swipe.drag) moveDrag(swipe.drag, dx, dy);
+  else if (swipe.zone === "dialog" && swipe.dlg && swipe.mode === "y" && dy > 0) {
     swipe.dy = dy; swipe.dlg.style.transition = "none"; swipe.dlg.style.transform = `translateY(${dy * 0.8}px)`; swipe.dlg.style.opacity = String(Math.max(0.4, 1 - dy / 500));
   }
 }, { passive: true });
 function touchDone() {
   if (!swipe) return;
   clearTimeout(swipe.press);
-  if (swipe.zone === "player" && swipe.dx !== undefined) {
-    if (Math.abs(swipe.dx) > SWIPE_PX * 1.2) swipeSong(swipe.dx < 0 ? 1 : -1, swipe.box);
-    else { swipe.box.style.transition = "transform .2s, opacity .2s"; swipe.box.style.transform = ""; swipe.box.style.opacity = ""; }
-  }
+  if (swipe.drag) endDrag(swipe.drag);
   if (swipe.dlg && swipe.dy !== undefined) {
-    const dlg = swipe.dlg, close = swipe.dy > CLOSE_PX * swipe.far;
-    dlg.style.transition = "transform .18s, opacity .18s";
-    if (close) { dlg.style.transform = "translateY(60%)"; dlg.style.opacity = "0"; setTimeout(() => { dlg.closeNow(); dlg.style.transition = dlg.style.transform = dlg.style.opacity = ""; }, calm() ? 0 : 170); }
+    const dlg = swipe.dlg, v = swipe.track.speed().vy, close = swipe.dy > CLOSE_PX * swipe.far || (v > COMMIT_SPEED * swipe.far && swipe.dy > SWIPE_PX * swipe.far);   // a flick also closes, if it went some way
+    dlg.style.transition = `transform .2s ${SPRING}, opacity .2s`;
+    if (close) { dlg.style.transform = "translateY(60%)"; dlg.style.opacity = "0"; setTimeout(() => { dlg.closeNow(); dlg.style.transition = dlg.style.transform = dlg.style.opacity = ""; }, calm() ? 0 : 190); }
     else { dlg.style.transform = ""; dlg.style.opacity = ""; }
   }
   swipe = null;
