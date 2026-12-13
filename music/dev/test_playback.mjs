@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
-import { tapMode, tapAction, resumes, notePosition, resumeAt, kindOf, clampSpeed, speedLabel, rankLists, noteUse, RESUME_KEEP } from "../playback.js";
+import { tapCounts, resumes, notePosition, resumeAt, kindOf, clampSpeed, speedLabel, rankLists, noteUse, RESUME_KEEP } from "../playback.js";
 import { clock } from "../library.js";
 
-assert.equal(tapAction("a", { mode: "ask", playing: false }), "play");
-assert.equal(tapAction("a", { mode: "ask", playing: true, pending: "" }), "arm");
-assert.equal(tapAction("a", { mode: "ask", playing: true, pending: "a" }), "play");
-assert.equal(tapAction("b", { mode: "ask", playing: true, pending: "a" }), "arm");
-assert.equal(tapMode("delay"), "ask"); assert.equal(tapMode("now"), "now"); assert.equal(tapMode("x"), "ask");
-assert.equal(tapAction("a", { mode: "now", playing: true }), "play");
-assert.equal(tapAction("a", { mode: "double", playing: true, lastTap: { id: "a", at: 1000 } }, 1200), "play");
-assert.equal(tapAction("a", { mode: "double", playing: true, lastTap: { id: "a", at: 1000 } }, 1500), "wait");
-assert.equal(tapAction("a", { mode: "double", playing: true, lastTap: { id: "b", at: 1000 } }, 1100), "wait");
+assert.ok(tapCounts(10000, 9000, 9000) && !tapCounts(10000, 9800, 0) && !tapCounts(10000, 0, 9700) && tapCounts(10000, 9600, 9600));
+assert.ok(tapCounts(500, 0, 0, 300) && !tapCounts(200, 0, 0, 300));
 
 assert.ok(resumes("long", 900) && !resumes("long", 300) && resumes("all", 300) && !resumes("off", 9000) && resumes("long", 300, 200));
 let st = notePosition({}, "k", 600, 3600, 1);

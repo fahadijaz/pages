@@ -1,21 +1,12 @@
 // Playback rules that do not touch the page: how a tap starts a song, where a long item continues,
 // what kind an item is, and the speeds offered. Tested in dev/test_playback.mjs.
 
-export const ASK_MS = 5000;                // "Play …?" waits this long for a second tap, then goes away
-export const DOUBLE_TAP_MS = 380;          // two taps on the same row within this count as a double tap
-export const TAP_MODES = { ask: "Tap, then confirm", now: "Immediately", double: "Double tap" };
-
-/** What a tap on a row does while music plays. An accidental tap must never change the song by itself.
- *  ask: the first tap only marks the song and offers Play; a second tap on it (or Play) starts it.
- *  @param {{mode: string, playing: boolean, pending: string, lastTap: {id: string, at: number}}} s
- *  @returns {"play"|"arm"|"wait"} play now, mark it and ask, or wait for a second quick tap */
-export function tapAction(id, s, now = Date.now()) {
-  if (s.mode === "now" || !s.playing) return "play";
-  if (s.mode === "double") return s.lastTap && s.lastTap.id === id && now - s.lastTap.at <= DOUBLE_TAP_MS ? "play" : "wait";
-  return s.pending === id ? "play" : "arm";
+export const TAP_GUARD_MS = 400;           // a tap on a song this soon after a scroll or another control is taken as a slip
+/** Whether a tap on a song row counts. A tap right after the list moved, or right after another button, a window
+ *  closing or a swipe, is most likely a finger that was still on its way: it is ignored. */
+export function tapCounts(now, lastScroll, lastAction, guard = TAP_GUARD_MS) {
+  return now - lastScroll >= guard && now - lastAction >= guard;
 }
-/** Old setting names to the current ones. */
-export const tapMode = (v) => (v === "delay" ? "ask" : TAP_MODES[v] ? v : "ask");
 
 // ---------- continue where I stopped ----------
 export const RESUME_MIN_S = 720;           // "long items" start here (12 minutes)

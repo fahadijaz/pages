@@ -35,7 +35,6 @@
     <span class="filters">
       <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
       <select id="groupBy" aria-label="Show as"></select>
-      <select id="kindFilter" aria-label="Type"></select>
       <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
       <button id="lookBtn" class="icon" aria-label="Colours, size and player side" title="Colours, size and player side"></button>
@@ -52,7 +51,7 @@
 </header>
 
 <div id="filterHint" class="hide" role="status"><span id="fhText"></span> <button id="fhAll" class="primary">Show all matches</button></div>
-<main id="scroller" tabindex="0" aria-label="Songs (arrow keys move, Shift selects)">
+<main id="scroller" tabindex="-1" aria-label="Songs (arrow keys move, Shift selects)">
   <div id="rows"></div>
   <div id="empty" class="hide">
     <h2 id="emptyTitle">No songs here yet</h2>
@@ -73,7 +72,6 @@
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
 <div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
-<div id="tapBar" class="hide" role="status"><span id="tapText"></span><button id="tapPlay" class="primary">Play</button><button id="tapCancel" class="icon" aria-label="No, keep the song playing">✕</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
   <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
   <b id="selN"></b>
@@ -277,6 +275,7 @@
 </dialog>
 
 <dialog id="setDialog" class="wide">
+  <div class="seg" role="tablist" aria-label="Settings"><button id="setTabMain" role="tab" aria-selected="true">Settings</button><button id="setTabSetup" role="tab" aria-selected="false">Set up</button></div>
   <fieldset class="look"><legend>Look on this device</legend>
     <div class="group"><b>Colours</b>
       <label><input type="radio" name="theme" value="auto"> Auto</label>
@@ -289,11 +288,13 @@
       <label><input type="radio" name="size" value="compact"> Compact</label>
       <label><input type="radio" name="size" value="large"> Large (car)</label></div>
   </fieldset>
+  <fieldset class="look"><legend>This device</legend>
+    <label class="line">Name <input id="devName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Dad's phone, Car"></label>
+    <p class="dim">Sent with the songs you ask for or upload, so the PC can show who added what.</p>
+    <div class="bar wrap"><button id="installBtn" class="primary hide">Install as an app</button></div>
+    <p id="installInfo" class="dim"></p>
+  </fieldset>
   <fieldset class="look"><legend>Playing on this device</legend>
-    <div class="group"><b>Starting a song from a list</b> <span class="dim">(while another one plays)</span>
-      <label><input type="radio" name="tapMode" value="ask"> Tap, then confirm <span class="dim">(the first tap only marks the song; tap it again or press Play)</span></label>
-      <label><input type="radio" name="tapMode" value="now"> Immediately</label>
-      <label><input type="radio" name="tapMode" value="double"> Double tap</label></div>
     <div class="group"><b>Continue where I stopped</b>
       <label><input type="radio" name="resumeMode" value="long"> Long items only</label>
       <label><input type="radio" name="resumeMode" value="all"> Everything</label>
@@ -431,6 +432,7 @@
     <button id="tTabCheck" role="tab">Check songs</button>
     <button id="tTabCovers" role="tab">Covers</button>
     <button id="tTabExport" role="tab">Export</button>
+    <button id="tTabActivity" role="tab">Activity</button>
   </div>
   <div id="tImportBox">
     <p class="dim">Copies songs from another folder, or from anywhere on this PC, into your library. Nothing there is moved or changed.</p>
@@ -472,6 +474,11 @@
     <p class="dim">Looks songs up in the music catalogue and writes the cover, album, genre and year into the files (MP3 and M4A). Songs already handled are remembered and skipped next time.</p>
     <div class="choices column"><button id="tCoversMissing" class="big primary">Fill in missing covers and album info</button>
       <button id="tCoversUpgrade" class="big">Replace covers with square album art</button></div>
+  </div>
+  <div id="tActivityBox" class="hide">
+    <p class="dim">Who asked for and added what. Kept on this PC only and shown only here. Names are the ones each device was given in its Settings.</p>
+    <div id="acSummary" class="acSummary"></div>
+    <div id="acList" class="flist"></div>
   </div>
   <div id="tExportBox" class="hide">
     <p class="dim">Copies songs to a folder, for example a USB stick for the car. Your library is not changed.</p>
@@ -594,8 +601,12 @@
 <dialog id="quickDialog">
   <h2>Add to playlist</h2>
   <p id="qkInfo" class="dim"></p>
-  <div id="qkChips" class="qkChips"></div>
-  <div class="bar wrap"><button id="qkAll">All playlists…</button><button id="qkNew">New playlist</button></div>
+  <input id="qkSearch" type="search" class="hide" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off">
+  <button id="qkNew" class="qkRow new"><span class="qkArt plus">＋</span><span class="qkText"><b>New playlist</b></span></button>
+  <label id="qkNewRow" class="line hide"><input id="qkName" type="text" maxlength="80" placeholder="Name" aria-label="Name of the new playlist" autocomplete="off"><button id="qkCreate" class="primary">Create</button></label>
+  <div id="qkList" class="qkList"></div>
+  <p id="qkEmpty" class="dim hide">No playlists yet.</p>
+  <div class="actions"><button id="qkDone" class="primary">Done</button></div>
 </dialog>
 
 <dialog id="addToDialog">

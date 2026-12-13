@@ -12,8 +12,7 @@ import { failedHelp, embedUrl } from "./find.js";
 import { rankLists, noteUse } from "./playback.js";
 import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
-import { tapMode, ASK_MS } from "./playback.js";
-import { tapAction, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
+import { TAP_GUARD_MS, tapCounts, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
 import { stationFrom } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
@@ -165,7 +164,7 @@ const cloud = { mode: "browser", clientId: "", folderId: "", folderName: "", ema
 let driveToken = null;                                                                      // {token, expires}
 const auth = {
   async signIn({ silent = false } = {}) {
-    if (!looksLikeClientId(cloud.clientId)) { openSettings(); toast("Add your sign-in ID first"); return; }
+    if (!looksLikeClientId(cloud.clientId)) { openSettings("setup"); toast("Add your sign-in ID first"); return; }
     if (state.current) await settings.set(KEY.last, { id: state.current, position: player.currentTime || 0 });
     const st = newId();
     sessionStorage.setItem("authState", st);
@@ -439,22 +438,24 @@ function refresh(recount = true) {
   const inFolder = state.groupBy && state.group !== null;
   state.shown = view(state.all, { query: state.query, sort: state.sort, favOnly: state.favOnly, language: state.language,
                                   artist: state.artist, playlist: pl ? pl.ids : null, group: inFolder ? { by: state.groupBy, key: state.group } : null });
-  if (state.kind !== "all" && !pl) state.shown = state.shown.filter((s) => kindNow(s) === state.kind);   // a playlist shows what was put in it
+  // Songs and Long are tabs. A search in Songs looks through everything, so a lecture is found by typing its name.
+  if (!pl) state.shown = state.shown.filter((s) => (state.kind === "long" ? kindNow(s) !== "song" : !!state.query || kindNow(s) === "song"));
   state.groups = showingFolders() ? groupsOf(state.shown, state.groupBy) : [];
   setHeight();
   // a search that the language, favourites, artist, playlist or a "played" sort narrows: say so, with one tap to widen it
-  const narrowing = state.language || state.favOnly || state.artist || pl || state.sort === "plays" || state.sort === "played" || state.kind !== "all";
+  const narrowing = state.language || state.favOnly || state.artist || pl || state.sort === "plays" || state.sort === "played";
   const everywhere = state.query && narrowing ? view(state.all, { query: state.query }).length : 0;
   const hidden = everywhere - state.shown.length;
   $("filterHint").classList.toggle("hide", hidden <= 0);
   if (hidden > 0) {
-    const why = [state.kind !== "all" && `the type “${KINDS[state.kind]}”`, state.language && `language “${state.language === "?" ? "Unknown" : state.language}”`, state.favOnly && "favourites only", state.artist && `artist ${state.artist}`,
+    const why = [state.language && `language “${state.language === "?" ? "Unknown" : state.language}”`, state.favOnly && "favourites only", state.artist && `artist ${state.artist}`,
                  pl && `playlist ${pl.name}`, (state.sort === "plays" || state.sort === "played") && "the sort (only played songs)"].filter(Boolean).join(", ");
     $("fhText").textContent = `${hidden} more song${hidden === 1 ? "" : "s"} match “${state.query}” but are hidden by ${why}.`;
   }
   $("langFilter").classList.toggle("active", !!state.language);
   $("groupBy").value = state.groupBy;
-  for (const b of $("groupTabs").children) b.setAttribute("aria-selected", String(b.dataset.by === state.groupBy));
+  const tabNow = state.kind === "long" && !state.groupBy ? LONG_TAB : state.groupBy;
+  for (const b of $("groupTabs").children) { b.setAttribute("aria-selected", String(b.dataset.by === tabNow)); if (b.dataset.by === LONG_TAB) b.classList.toggle("hide", !state.all.some((s) => kindNow(s) !== "song")); }
   $("viewBtn").innerHTML = svg(state.layout === "grid" ? "rows" : "grid"); $("viewBtn").setAttribute("aria-pressed", String(state.layout === "grid"));
   $("viewBtn").setAttribute("aria-label", state.layout === "grid" ? "Show as a list" : "Show as tiles");
   renderChips(pl); syncPickers(); syncClears();
@@ -481,7 +482,6 @@ function renderChips(pl) {
   if (state.query) add(`“${state.query}”`, () => { state.query = ""; $("search").value = ""; });
   if (state.language) add(state.language === "?" ? "Unknown language" : state.language, () => { state.language = ""; $("langFilter").value = ""; });
   if (state.favOnly) add("♥ Favourites", () => { state.favOnly = false; });
-  if (state.kind !== "song") add(KINDS[state.kind], () => { state.kind = "song"; $("kindFilter").value = "song"; });
   if (state.sort === "plays" || state.sort === "played") add("Only played songs", () => { state.sort = "added"; $("sort").value = "added"; });
   if (chips.length) { const lead = document.createElement("span"); lead.textContent = `Showing ${state.shown.length} of ${state.all.length}:`; chips.unshift(lead); }
   $("chips").replaceChildren(...chips); $("chips").classList.toggle("hide", !chips.length);
@@ -570,7 +570,7 @@ function draw(force) {
 function rowFor(song, i) {
   const row = document.createElement("div");
   const stationRow = state.playlistId === STATION_ID && stationPlaying() ? station.list.indexOf(song.id) : -1;
-  row.className = "row" + (song.id === sel.cursor && sel.keys ? " cursor" : "") + (song.id === state.current ? " playing" : "") + (stationRow >= 0 && stationRow < station.list.indexOf(state.current) ? " played" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "") + (tap.pending === song.id ? " arming" : "");
+  row.className = "row" + (song.id === sel.cursor && sel.keys ? " cursor" : "") + (song.id === state.current ? " playing" : "") + (stationRow >= 0 && stationRow < station.list.indexOf(state.current) ? " played" : "") + (state.selecting && state.picked.has(song.id) ? " picked" : "");
   row.style.top = i * ROW + "px";
   row.dataset.id = song.id;
   const cover = document.createElement("div");
@@ -595,6 +595,7 @@ function rowFor(song, i) {
     k.setAttribute("aria-label", "Kept on this device"); chips.push(k);
   }
   const dur = document.createElement("div"); dur.className = "dur"; dur.textContent = song.duration ? clock(song.duration) : "";
+  if (state.kind === "song" && kindNow(song) !== "song") { const c = document.createElement("span"); c.className = "chip long"; c.textContent = kindNow(song) === "video" ? "Video" : "Long"; chips.push(c); }
   const at = resumeStore[habitKey(song)];
   if (at && at.d) {                                          // a long item started before: how far, and how much is left
     const bar = document.createElement("span"); bar.className = "resumeLine"; bar.style.setProperty("--done", Math.min(100, (100 * at.t) / at.d).toFixed(1) + "%"); cover.append(bar);
@@ -645,29 +646,35 @@ rowsBox.addEventListener("click", (e) => {
   else if (act === "artist") openArtist(song.artist);
   else tapPlay(song.id);
 });
-// ---------- a tap on a row while music plays: an accidental tap never changes the song ----------
-const tap = { mode: "ask", pending: "", timer: 0, lastTap: null };
+// ---------- a touch screen that calls itself a mouse (some car browsers): the first real touch switches to touch sizes ----------
+try { if (localStorage.getItem("touchSeen")) document.documentElement.dataset.touch = "1"; } catch (e) { /* private mode */ }
+document.addEventListener("touchstart", () => {
+  if (document.documentElement.dataset.touch) return;
+  document.documentElement.dataset.touch = "1"; try { localStorage.setItem("touchSeen", "1"); } catch (e) { /* this visit only */ }
+  requestAnimationFrame(() => { readRow(); refreshHeights(); draw(true); });
+}, { capture: true, passive: true });
+// ---------- a tap that lands just beside a button counts for that button (the nearest one) ----------
+const HIT_SLOP_PX = 12;
+document.addEventListener("click", (e) => {
+  if (!e.isTrusted || e.target.closest("button, a, input, select, textarea, label, summary, canvas")) return;
+  const zone = e.target.closest("footer, header, .bar, #selBar, #rows .row:not(.tile), dialog"); if (!zone) return;
+  let best = null, bestD = HIT_SLOP_PX + 1;
+  for (const b of zone.querySelectorAll("button:not([disabled])")) {
+    const r = b.getBoundingClientRect(); if (!r.width || b.closest(".hide")) continue;
+    const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right), dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom), d = Math.hypot(dx, dy);
+    if (d < bestD) { best = b; bestD = d; }
+  }
+  if (best) { e.stopPropagation(); e.preventDefault(); best.click(); }
+}, true);
+// ---------- slips: a tap right after scrolling, a swipe or another control does not start a song ----------
+let lastAction = 0;
+const acted = () => { lastAction = Date.now(); };
+document.addEventListener("click", (e) => { if (e.target.closest?.("button, a, input, select, summary, label") && !e.target.closest("#rows .row > .text, #rows .row > .cover")) acted(); }, true);
+for (const dlg of document.querySelectorAll("dialog")) dlg.addEventListener("close", acted);
 function tapPlay(id) {
-  const what = tapAction(id, { mode: tap.mode, playing: !!state.current && !player.paused, pending: tap.pending, lastTap: tap.lastTap });
-  tap.lastTap = { id, at: Date.now() };
-  if (what === "play") { cancelTap(); startFrom(id); return; }
-  if (what === "wait") { toast("Tap twice to play"); return; }
-  cancelTap(true);                                            // ask: mark the song and offer Play; nothing starts by itself
-  const song = state.byId.get(id);
-  tap.pending = id;
-  tap.timer = setTimeout(() => cancelTap(), ASK_MS);
-  $("tapText").textContent = `Play ${song ? song.title : "this song"}?`; $("tapBar").classList.remove("hide");
-  draw(true);
+  if (!tapCounts(Date.now(), lastScroll, lastAction)) return;        // a slip: nothing happens
+  startFrom(id);
 }
-$("tapPlay").onclick = () => { const id = tap.pending; cancelTap(); if (id) startFrom(id); };
-function cancelTap(keepBar) {
-  clearTimeout(tap.timer);
-  if (!tap.pending) return;
-  tap.pending = "";
-  if (!keepBar) $("tapBar").classList.add("hide");
-  draw(true);
-}
-$("tapCancel").onclick = () => cancelTap();
 async function updateCount() {
   const n = state.all.length, shown = state.shown.length;
   const songs = n === shown ? `${n} song${n === 1 ? "" : "s"}` : `${shown} of ${n}`;
@@ -783,23 +790,43 @@ async function toggleInList(listId, ids, { stay } = {}) {
   toast(out ? `Taken out of ${pl.name}` : `Added to ${pl.name}`, { label: "Undo", run: async () => {
     await saveLists(state.lists.map((p) => (p.id === listId ? { ...p, ids: before } : p))); refresh(false); } });
   refresh(false);
-  if (stay) openQuick(ids);
 }
+/** The one sheet for playlists: every playlist with a tick (tap to add or take out; it stays open), newest use first, and a new one. */
 function openQuick(ids) {
   ids = ids.filter((id) => state.byId.has(id)); if (!ids.length) return;
   state.addIds = ids; $("qkInfo").textContent = what(ids);
-  const order = rankLists(state.lists, listUse).slice(0, QUICK_LISTS);
-  $("qkChips").replaceChildren(...order.map((id) => {
-    const pl = state.lists.find((p) => p.id === id), b = document.createElement("button"); b.type = "button";
-    const inIt = holds(pl, ids); b.setAttribute("aria-pressed", String(inIt));
-    b.textContent = (inIt ? "✓ " : "") + pl.name; b.title = inIt ? "Tap to take out" : "Tap to add";
-    b.onclick = () => { $("quickDialog").close(); toggleInList(id, ids); };
-    return b;
-  }));
+  $("qkNewRow").classList.add("hide"); $("qkName").value = "";
+  renderQuick();
   if (!$("quickDialog").open) $("quickDialog").showModal();
 }
-$("qkAll").onclick = () => { $("quickDialog").close(); openAddTo(state.addIds); };
-$("qkNew").onclick = () => { $("quickDialog").close(); openAddTo(state.addIds); focusField($("atName")); };
+function renderQuick() {
+  const ids = state.addIds, q = fold($("qkSearch").value.trim());
+  $("qkSearch").classList.toggle("hide", state.lists.length <= LIST_SEARCH_FROM);
+  $("qkList").replaceChildren(...rankLists(state.lists, listUse).map((id) => state.lists.find((p) => p.id === id)).filter((pl) => !q || fold(pl.name).includes(q)).map((pl) => {
+    const inIt = holds(pl, ids), some = !inIt && ids.some((id) => pl.ids.includes(id));
+    const b = document.createElement("button"); b.type = "button"; b.className = "qkRow"; b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", inIt ? "true" : some ? "mixed" : "false");
+    const art = document.createElement("span"); art.className = "qkArt"; const first = state.byId.get(pl.ids[0]);
+    if (first) Promise.resolve(source.coverUrl(first)).then((u) => { if (u) art.style.backgroundImage = `url("${u}")`; }).catch(() => {});
+    const text = document.createElement("span"); text.className = "qkText";
+    const name = document.createElement("b"); name.textContent = pl.name; const n = document.createElement("small"); n.textContent = `${pl.ids.length} song${pl.ids.length === 1 ? "" : "s"}`;
+    text.append(name, n); const tick = document.createElement("span"); tick.className = "qkTick";
+    b.append(art, text, tick);
+    b.onclick = async () => { await toggleInList(pl.id, ids); renderQuick(); };
+    return b;
+  }));
+  $("qkEmpty").classList.toggle("hide", state.lists.length > 0);
+}
+$("qkSearch").oninput = renderQuick;
+$("qkNew").onclick = () => { $("qkNewRow").classList.toggle("hide"); if (!$("qkNewRow").classList.contains("hide")) $("qkName").focus(); };
+async function quickCreate() {
+  const name = $("qkName").value.trim(); if (!name) return;
+  const id = newId(); await saveLists(playlists.add(playlists.create(state.lists, id, name), id, state.addIds));
+  listUse = noteUse(listUse, id); settings.set("playlistUse", listUse);
+  $("qkName").value = ""; $("qkNewRow").classList.add("hide"); renderQuick(); refresh(false); toast(`Added to ${name}`);
+}
+$("qkCreate").onclick = quickCreate;
+$("qkName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); quickCreate(); } });
+$("qkDone").onclick = () => $("quickDialog").close();
 /** A long press on + adds to the playlist used last, without a window. */
 async function addToLast(ids) {
   const last = rankLists(state.lists, listUse)[0];
@@ -821,7 +848,10 @@ rowsBox.addEventListener("pointerdown", (e) => {
   const id = b.closest(".row").dataset.id;
   rowHold.timer = setTimeout(() => { rowHold.id = id; addToLast([id]); }, LONG_PRESS_MS);
 });
-for (const ev of ["pointerup", "pointercancel", "pointerleave"]) rowsBox.addEventListener(ev, () => clearTimeout(rowHold.timer));
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) rowsBox.addEventListener(ev, () => {
+  clearTimeout(rowHold.timer);
+  if (rowHold.id) setTimeout(() => { rowHold.id = ""; }, TAP_GUARD_MS);      // the click that ends a hold may never come (the row was redrawn)
+});
 const rowHold = { timer: 0, id: "" };
 function openAddTo(ids) {
   state.addIds = ids;
@@ -1378,7 +1408,7 @@ async function addFiles(fileList) {
   protect();
   const have = new Set(state.all.map((s) => songKey(s.artist, s.title)));
   const bar = $("addProgress"); bar.hidden = false; bar.max = files.length; bar.value = 0;
-  let added = 0, skipped = 0, failed = 0, lastError = "";
+  let added = 0, skipped = 0, failed = 0, lastError = ""; const uploaded = [];
   for (const file of files) {
     $("addStatus").textContent = `Adding ${bar.value + 1} of ${files.length}: ${file.name}`;
     try {
@@ -1393,7 +1423,7 @@ async function addFiles(fileList) {
         const ext = file.name.split(".").pop().toLowerCase();
         const stem = artist ? (drive.nameOrder === "artist-title" ? `${clean(artist)} - ${clean(title)}` : `${clean(title)} - ${clean(artist)}`) : clean(title);
         await (await api()).upload(cloud.folderId, file, `${stem || "Song"}.${ext}`);
-        have.add(key); added++;
+        have.add(key); added++; uploaded.push(`${stem || "Song"}.${ext}`);
       } else {
         const id = newId();
         await audioStore.put(id, file);
@@ -1413,6 +1443,7 @@ async function addFiles(fileList) {
     if (added && bar.value % 10 === 0) refresh();
   }
   adding = false; bar.hidden = true;
+  if (uploaded.length) drive.drop([{ type: "change", log: "uploaded", by: deviceName, files: uploaded }]).catch(() => {});   // for the PC's activity log
   const parts = [`${added} added`]; if (skipped) parts.push(`${skipped} already here`); if (failed) parts.push(`${failed} could not be added (${lastError})`);
   $("addStatus").textContent = parts.join(" · ");
   if (source === drive && added) { parts.push("uploaded to Google Drive; your PC adds them to its library"); await reload(); } else refresh();
@@ -1483,14 +1514,14 @@ const requestsApi = {
   async add(song) {
     if (source === drive) {
       const r = { id: newId().replace(/-/g, "").slice(0, 16), artist: song.artist || "", title: song.title || "", album: song.album || "", again: !!song.again,
-                  ...(song.url ? { url: song.url } : {}), ...(song.kind && song.kind !== "song" ? { kind: song.kind } : {}), ...(song.hint ? { hint: song.hint } : {}) };
+                  ...(song.url ? { url: song.url } : {}), ...(song.kind && song.kind !== "song" ? { kind: song.kind } : {}), ...(song.hint ? { hint: song.hint } : {}), by: deviceName };
       await drive.drop([r]);
       await settings.set("driveSent", [...await settings.get("driveSent", []), { ...r, state: "sent", added: new Date().toISOString() }]);
       return;
     }
     if (source === desktop) {
       const r = await fetch("api/requests", { method: "POST", headers: { "Content-Type": "application/json" },
-                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again, url: song.url, kind: song.kind, hint: song.hint }) });
+                                              body: JSON.stringify({ artist: song.artist, title: song.title, album: song.album, again: !!song.again, url: song.url, kind: song.kind, hint: song.hint, by: deviceName }) });
       if (!r.ok) throw new Error("the PC answered " + r.status);
       return;
     }
@@ -2082,9 +2113,15 @@ $("viewBtn").onclick = () => { state.layout = state.layout === "grid" ? "list" :
 $("groupBy").add(new Option("All songs", ""));
 for (const [k, label] of Object.entries(GROUPS)) $("groupBy").add(new Option(label, k));
 $("groupBy").hidden = true;
-$("groupTabs").replaceChildren(...[["", "Songs"], ...Object.entries(GROUPS)].map(([k, label]) => {
+// Tabs: Songs, Long (lectures, podcasts, videos), then the ways to group songs into folders.
+const LONG_TAB = "~long";
+$("groupTabs").replaceChildren(...[["", "Songs"], [LONG_TAB, "Long"], ...Object.entries(GROUPS)].map(([k, label]) => {
   const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.dataset.by = k; b.textContent = label;
-  b.onclick = () => { $("groupBy").value = k; $("groupBy").dispatchEvent(new Event("change")); };
+  b.onclick = () => {
+    const kind = k === LONG_TAB ? "long" : "song", by = k === LONG_TAB ? "" : k;
+    if (state.kind !== kind) { state.kind = kind; if ($("groupBy").value === by) { state.group = null; state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false); if (!pagerSwitch) slideRows(kind === "long" ? 1 : -1); return; } }
+    $("groupBy").value = by; $("groupBy").dispatchEvent(new Event("change"));
+  };
   return b;
 }));
 $("groupBy").onchange = () => {
@@ -2130,7 +2167,7 @@ function openPicker(sel, title) {
   $("pickDialog").showModal();
   (box.querySelector('[aria-pressed="true"]') || box.querySelector("button"))?.focus();
 }
-for (const [id, title] of [["kindFilter", "Type"], ["fTopLang", "Top songs in"], ["langFilter", "Language"], ["sort", "Sort by"], ["fKind", "Search in"], ["fCountry", "Country or region"],
+for (const [id, title] of [["fTopLang", "Top songs in"], ["langFilter", "Language"], ["sort", "Sort by"], ["fKind", "Search in"], ["fCountry", "Country or region"],
                            ["fSort", "Sort the results"], ["fLinkKind", "Save as"]]) enhanceSelect(id, title);
 
 // ---------- every search box: a clear button that shows whenever there is text ----------
@@ -2149,7 +2186,8 @@ function syncClears() { for (const f of clears) f(); }
 const panel = { open: false, side: "left", wish: null };       // wish: "1" open, "0" closed, null = decide by the device
 try { panel.side = localStorage.getItem("npSide") === "right" ? "right" : "left"; panel.wish = localStorage.getItem("npOpen"); } catch (e) { /* defaults */ }
 const narrow = () => matchMedia("(max-width: 900px)").matches;
-const carLike = () => document.documentElement.dataset.size === "large" || matchMedia("(pointer: coarse) and (min-width: 1000px)").matches;
+const touchy = () => matchMedia("(pointer: coarse)").matches || !!document.documentElement.dataset.touch;
+const carLike = () => document.documentElement.dataset.size === "large" || (touchy() && matchMedia("(min-width: 1000px)").matches);
 /** Where the big player comes from and leaves to: below on narrow screens, its own side on wide ones. */
 const panelAway = () => (narrow() ? "translateY(100%)" : `translateX(${panel.side === "left" ? "-100%" : "100%"})`);
 let panelMove = 0;
@@ -2201,7 +2239,7 @@ const SWIPE_PX = 70, SWIPE_START = 12, CLOSE_PX = 110, LONG_PRESS_MS = 550;
 const OWN_TOUCH = "#wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
 let swipe = null;
 function stepTab(dir) {
-  const tabs = [...$("groupTabs").children], at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"), to = tabs[at + dir];
+  const tabs = [...$("groupTabs").children].filter((b) => !b.classList.contains("hide")), at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"), to = tabs[at + dir];
   if (!to) return false;
   to.click(); to.scrollIntoView?.({ block: "nearest", inline: "center" });
   return true;
@@ -2250,7 +2288,7 @@ function settle(els, transform, opacity, ms, done) {
   setTimeout(() => { if (done) done(); }, ms);
 }
 const clear = (els) => { for (const el of els) { el.style.transition = el.style.transform = el.style.opacity = el.style.willChange = ""; } };
-const tabCan = (dir) => { const tabs = [...$("groupTabs").children], at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); return !!tabs[at + dir]; };
+const tabCan = (dir) => { const tabs = [...$("groupTabs").children].filter((b) => !b.classList.contains("hide")), at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); return !!tabs[at + dir]; };
 let panelInstant = false, pagerSwitch = false;
 document.addEventListener("touchstart", (e) => {
   const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
@@ -2370,6 +2408,7 @@ document.addEventListener("touchmove", (e) => {
 }, { passive: true });
 function touchDone() {
   if (!swipe) return;
+  if (swipe.mode || swipe.drag || swipe.range) acted();           // a finger that swiped is not tapping a song
   clearTimeout(swipe.press); stopEdge();
   if (swipe.drag) endDrag(swipe.drag);
   if (swipe.dlg && swipe.dy !== undefined) {
@@ -2485,7 +2524,7 @@ async function restoreView() {
   viewMemory = await settings.get(viewKey(), {}) || {};
   state.query = viewMemory.query || ""; $("search").value = state.query;
   state.language = viewMemory.language || ""; state.favOnly = !!viewMemory.favOnly;
-  state.kind = KINDS[viewMemory.kind] ? viewMemory.kind : "song"; $("kindFilter").value = state.kind;
+  state.kind = viewMemory.kind === "long" ? "long" : "song";
   state.artist = viewMemory.artist || ""; state.playlistId = viewMemory.playlistId || "";
   state.layout = viewMemory.layout === "grid" ? "grid" : "list"; state.groupBy = viewMemory.groupBy || ""; state.group = viewMemory.group ?? null;
   setModeIcons();
@@ -2520,7 +2559,7 @@ async function liveCheck() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
 
 const DIALOG_LEAVE_MS = 190;
-const finePointer = () => matchMedia("(pointer: fine)").matches;
+const finePointer = () => matchMedia("(pointer: fine)").matches && !document.documentElement.dataset.touch;
 /** Put the cursor in a text field only with a mouse and keyboard; on touch screens that would open the on-screen keyboard. */
 function focusField(el) { if (el && finePointer()) el.focus(); }
 // ---------- windows: close with a click outside, ✕ in the corner; they reopen as they were ----------
@@ -2956,8 +2995,8 @@ $("lyricsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") se
 player.addEventListener("timeupdate", () => followLyrics(false));
 
 // ---------- library tools on the PC: import, duplicates, low quality ----------
-const TOOL_TABS = { import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
-const TOOL_BOXES = { import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
+const TOOL_TABS = { activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
+const TOOL_BOXES = { activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
 const CHECK_LABELS = { cover: "Cover", album: "Album", year: "Year", genre: "Genre", language: "Language", popularity: "Views", loudness: "Loudness", lyrics: "Lyrics" };
 const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
 const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
@@ -2972,6 +3011,7 @@ function toolsTab(tab) {
   tools.tab = tab;
   selectTab(Object.values(TOOL_TABS), TOOL_TABS[tab]);
   for (const [t, box] of Object.entries(TOOL_BOXES)) $(box).classList.toggle("hide", tab !== t);
+  if (tab === "activity") loadActivity();
   if (tab === "dup") loadDups();
   if (tab === "follow") loadFollows();
   if (tab === "watch") loadWatched();
@@ -3541,8 +3581,6 @@ $("spRange").oninput = () => setSpeed($("spRange").value);
 $("spDown").onclick = () => setSpeed(clampSpeed(player.playbackRate) - 0.25);
 $("spUp").onclick = () => setSpeed(clampSpeed(player.playbackRate) + 0.25);
 // the Type chooser and the "this is a song / a long item" choice
-for (const [k, label] of Object.entries(KINDS)) $("kindFilter").add(new Option(label, k));
-$("kindFilter").onchange = () => { state.kind = $("kindFilter").value; scroller.scrollTop = 0; refresh(false); slideRows(0); };
 function setKind(song, kind) {
   const key = habitKey(song), auto = kindOf({ ...song, kindSet: "" }, play.longS);
   play.kinds = { ...play.kinds }; if (kind === auto) delete play.kinds[key]; else play.kinds[key] = kind;
@@ -3550,24 +3588,22 @@ function setKind(song, kind) {
   toast(kind === "long" ? "Listed with long items" : "Listed with songs");
 }
 function renderPlaying() {
-  for (const r of document.querySelectorAll('input[name="tapMode"]')) r.checked = r.value === tap.mode;
   for (const r of document.querySelectorAll('input[name="resumeMode"]')) r.checked = r.value === play.resume;
   $("longMin").value = Math.round(play.longS / 60);
 }
-for (const r of document.querySelectorAll('input[name="tapMode"]')) r.onchange = () => { tap.mode = r.value; settings.set("tapMode", r.value); cancelTap(); };
 for (const r of document.querySelectorAll('input[name="resumeMode"]')) r.onchange = () => { play.resume = r.value; settings.set("resumeMode", r.value); };
 $("longMin").onchange = () => {
   const m = Math.max(3, Math.min(180, Math.round(Number($("longMin").value) || RESUME_MIN_S / 60)));
   play.longS = m * 60; $("longMin").value = m; settings.set("longS", play.longS); refresh(false);
 };
 async function loadPlaying() {
-  tap.mode = tapMode(await settings.get("tapMode", "ask")); play.resume = await settings.get("resumeMode", "long"); play.longS = await settings.get("longS", RESUME_MIN_S);
+  play.resume = await settings.get("resumeMode", "long"); play.longS = await settings.get("longS", RESUME_MIN_S);
   setStepIcons();
   play.speeds = { ...play.speeds, ...await settings.get("speeds", {}) }; play.kinds = await settings.get("kinds", {}); resumeStore = await settings.get("resume", {});
 }
 function renderSettings() {
   const isPc = source === desktop;
-  renderYt(); renderHabits(); renderPlaying();
+  renderYt(); renderHabits(); renderPlaying(); renderInstall(); $("devName").value = deviceName;
   renderKept();
   $("setPc").classList.toggle("hide", !isPc);
   $("setModes").classList.toggle("hide", isPc);
@@ -3603,9 +3639,64 @@ function renderSettings() {
   }
   $("st6").querySelector("p").classList.toggle("hide", !(hasId && hasFolder));
 }
-function openSettings() { renderSettings(); if (!$("setDialog").open) $("setDialog").showModal(); }
-$("settings").onclick = openSettings;
-$("emptySettings").onclick = () => { if (source === drive && looksLikeClientId(cloud.clientId) && cloud.folderId && !tokenValid(driveToken)) auth.signIn(); else openSettings(); };
+// Settings has two pages: everyday settings, and the one-time set-up (where the music is, sign-in, keys).
+const SETUP_FROM = "#setDialog > h2", SETUP_TO = "#habitBox";
+function settingsTab(tab) {
+  let setup = false;
+  for (const el of $("setDialog").children) {
+    if (el.matches(SETUP_FROM)) setup = true;
+    if (el.matches(SETUP_TO)) setup = false;
+    if (el.matches(".seg, .dlgX, .actions")) continue;
+    el.classList.toggle("tabHide", (tab === "setup") !== setup);
+  }
+  $("setTabMain").setAttribute("aria-selected", String(tab !== "setup")); $("setTabSetup").setAttribute("aria-selected", String(tab === "setup"));
+  $("setDialog").scrollTop = 0;
+}
+$("setTabMain").onclick = () => settingsTab("main"); $("setTabSetup").onclick = () => settingsTab("setup");
+/** Open Settings; on Set up when nothing is set up yet or asked for. */
+function openSettings(tab) {
+  renderSettings();
+  settingsTab(tab || (source === local && !state.all.length ? "setup" : "main"));
+  if (!$("setDialog").open) $("setDialog").showModal();
+}
+// ---------- this device: its name (for the PC's activity log) and installing the page as an app ----------
+let deviceName = "";
+const guessName = () => (carLike() ? "Car" : touchy() ? "Phone" : "Computer");
+$("devName").onchange = () => { deviceName = $("devName").value.trim().slice(0, 40); settings.set("deviceName", deviceName); };
+let installAsk = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installAsk = e; renderInstall(); });
+window.addEventListener("appinstalled", () => { installAsk = null; renderInstall(); toast("Installed. Start it from your home screen or apps."); });
+function renderInstall() {
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  $("installBtn").classList.toggle("hide", !installAsk || installed);
+  $("installInfo").textContent = installed ? "Running as an installed app. It starts without internet; songs kept on this device play offline."
+    : installAsk ? "Adds an icon to the home screen or apps. It then starts without internet; songs kept on this device play offline."
+    : /iPhone|iPad/.test(navigator.userAgent) ? "To install: Share → Add to Home Screen. It then starts without internet."
+    : "To install: the browser's menu → Install app / Add to Home screen (if your browser offers it). The page also opens without internet once it has been loaded here.";
+}
+$("installBtn").onclick = async () => { if (!installAsk) return; installAsk.prompt(); await installAsk.userChoice.catch(() => {}); installAsk = null; renderInstall(); };
+async function loadActivity() {
+  let data; try { data = await (await fetch("api/tools/activity", { cache: "no-store" })).json(); } catch (e) { return; }
+  $("acSummary").replaceChildren(...(data.summary || []).map((s) => {
+    const d = document.createElement("div"); d.className = "acWho";
+    const b = document.createElement("b"); b.textContent = s.by;
+    const t = document.createElement("span"); t.className = "dim";
+    t.textContent = [s.requested && `${s.requested} asked for`, s.added && `${s.added} added`, s.failed && `${s.failed} failed`, s.uploaded && `${s.uploaded} uploaded`].filter(Boolean).join(" · ") + (s.last ? ` · last ${s.last.replace("T", " ").slice(0, 16)}` : "");
+    d.append(b, t); return d;
+  }));
+  const RESULT = { done: "added", have: "already there", failed: "failed" };
+  $("acList").replaceChildren(...(data.entries || []).map((e) => {
+    const row = document.createElement("div"); row.className = "frow runItem " + (e.result === "failed" ? "failed" : "copied");
+    const text = document.createElement("div"); text.className = "text";
+    const t = document.createElement("div"); t.className = "title"; t.textContent = e.artist ? `${e.title} · ${e.artist}` : e.title;
+    const a = document.createElement("div"); a.className = "artist"; a.textContent = `${e.by} ${e.action === "uploaded" ? "uploaded it" : "asked for it"}${e.result ? ": " + (RESULT[e.result] || e.result) : ""}`;
+    const f = document.createElement("div"); f.className = "dim small"; f.textContent = e.at.replace("T", " ").slice(0, 16) + (e.result === "failed" && e.detail ? " · " + e.detail : "");
+    text.append(t, a, f); row.append(text); return row;
+  }));
+  if (!(data.entries || []).length) $("acList").textContent = "Nothing yet. Requests and uploads appear here as they finish.";
+}
+$("settings").onclick = () => openSettings();
+$("emptySettings").onclick = () => { if (source === drive && looksLikeClientId(cloud.clientId) && cloud.folderId && !tokenValid(driveToken)) auth.signIn(); else openSettings("setup"); };
 $("setClose").onclick = () => $("setDialog").close();
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button.copy"); if (!b) return;
@@ -3636,7 +3727,7 @@ async function findMusicFolder() {
     if (libs.length > 1) {                                   // several: let the person pick, they are listed first
       const box = $("dFolders"); box.replaceChildren(document.createTextNode("Music folders your PC uses:"));
       for (const f of libs) { const b = document.createElement("button"); b.className = "menuItem"; b.textContent = f.name; b.onclick = () => chooseFolder(f.id, f.name); box.append(b); }
-      openSettings(); $("st5").open = true;
+      openSettings("setup"); $("st5").open = true;
     }
   } catch (e) { /* the folder can still be chosen by hand in step 5 */ }
   return false;
@@ -3695,6 +3786,7 @@ async function start() {
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
+  deviceName = await settings.get("deviceName", "") || guessName();
   listUse = await settings.get("playlistUse", {}); coverPick = await settings.get("coverPick", {}); station.recent = await settings.get("stations", []);
   await loadPlaying();
   if (!cloud.clientId && looksLikeClientId(site.googleClientId || "")) { cloud.clientId = site.googleClientId.trim(); await saveCloud(); }
