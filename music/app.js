@@ -13,7 +13,7 @@ import { rankLists, noteUse } from "./playback.js";
 import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
 import { TAP_GUARD_MS, tapCounts, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
-import { stationFrom } from "./library.js";
+import { stationFrom, ALPHA_SORTS, LETTERS_FROM, letterIndex, LIST_ICONS, cleanIcon } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
 import { REGIONS, placeName, mergeCharts, topPlayed, topPlayedUrl, SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
@@ -312,6 +312,13 @@ const drive = {
     await this.drop([msg]);
   },
   /** Leave messages for the PC in the music folder's request box (_player/requests). */
+  /** Leave a recording beside the request files, for the PC to name. */
+  async leaveClip(file, name) {
+    const d = await api();
+    if (!this.playerId) this.playerId = await d.folder(cloud.folderId, PLAYER_DIR);
+    if (!this.boxId) this.boxId = await d.folder(this.playerId, "requests");
+    await d.upload(this.boxId, file, name);
+  },
   async drop(items) {
     const d = await api();
     if (!this.playerId) this.playerId = await d.folder(cloud.folderId, PLAYER_DIR);
@@ -440,7 +447,7 @@ function refresh(recount = true) {
                                   artist: state.artist, playlist: pl ? pl.ids : null, group: inFolder ? { by: state.groupBy, key: state.group } : null });
   // Songs and Long are tabs. A search in Songs looks through everything, so a lecture is found by typing its name.
   if (!pl) state.shown = state.shown.filter((s) => (state.kind === "long" ? kindNow(s) !== "song" : !!state.query || kindNow(s) === "song"));
-  state.groups = showingFolders() ? groupsOf(state.shown, state.groupBy) : [];
+  state.groups = showingFolders() ? groupsOf(state.shown, state.groupBy, !!ALPHA_SORTS[state.sort]) : [];
   setHeight();
   // a search that the language, favourites, artist, playlist or a "played" sort narrows: say so, with one tap to widen it
   const narrowing = state.language || state.favOnly || state.artist || pl || state.sort === "plays" || state.sort === "played";
@@ -505,13 +512,14 @@ function showingFolders() { return !!state.groupBy && state.group === null && !s
 /** How items are laid out: one column of rows, or tiles in as many columns as fit. */
 function grid() {
   if (state.layout !== "grid") return { cols: 1, w: 0, h: ROW };
-  const W = scroller.clientWidth || 320, cols = Math.max(2, Math.floor(W / TILE)), w = Math.floor(W / cols);
+  const W = rowsBox.clientWidth || scroller.clientWidth || 320, cols = Math.max(2, Math.floor(W / TILE)), w = Math.floor(W / cols);
   return { cols, w, h: w + TILE_TEXT };
 }
 const topOf = (i, g = grid()) => Math.floor(i / g.cols) * g.h;
 function setHeight() {
   const g = grid(), n = showingFolders() ? state.groups.length : state.shown.length;
   rowsBox.style.height = Math.ceil(n / g.cols) * g.h + "px";
+  requestAnimationFrame(() => { try { updateLetters(); } catch (e) { /* before the page finished loading */ } });
 }
 function place(el, i, g) {
   el.style.top = topOf(i, g) + "px";
@@ -564,7 +572,9 @@ function draw(force) {
     const it = items[i], el = before.get(folders ? "g:" + it.key : it.id) || (folders ? folderTile(it) : rowFor(it, i));   // rows still in view are moved, not rebuilt
     place(el, i, g); frag.appendChild(el);
   }
+  const actsFor = rowsBox.querySelector(".tileActs")?.parentElement.dataset.id;      // a redraw (the song changed) keeps an open tile menu
   rowsBox.replaceChildren(frag);
+  if (actsFor) { const el = [...rowsBox.children].find((r) => r.dataset.id === actsFor); if (el && !el.querySelector(".tileActs") && state.byId.has(actsFor)) tileActions(el, state.byId.get(actsFor)); }
   updateJumpButton();
 }
 function rowFor(song, i) {
@@ -639,6 +649,10 @@ rowsBox.addEventListener("click", (e) => {
     else { togglePick(song.id); sel.anchor = song.id; }
     sel.cursor = song.id; renderSel(); draw(true); return;
   }
+  if (act === "more" && row.classList.contains("tile") && !state.selecting) { tileActions(row, song); return; }
+  if (act === "tNext" || act === "tQueue") { closeTileActions(); addToQueue([song.id], act === "tNext"); return; }
+  if (act === "tAdd") { closeTileActions(); openQuick([song.id]); return; }
+  if (act === "tMenu") { closeTileActions(); openSongMenu(song); return; }
   if (act === "add") { if (rowHold.id === song.id) rowHold.id = ""; else openQuick([song.id]); return; }
   if (act === "fav") toggleFav(song);
   else if (act === "more") openSongMenu(song);
@@ -646,6 +660,50 @@ rowsBox.addEventListener("click", (e) => {
   else if (act === "artist") openArtist(song.artist);
   else tapPlay(song.id);
 });
+// ---------- tiles: ⋮ lays four large actions over the picture ----------
+const TILE_ACTS = [["tNext", "Play next", "next"], ["tQueue", "Add to queue", "queue"], ["tAdd", "Add to playlist", "plus"], ["tMenu", "More", "more"]];
+function closeTileActions() { document.querySelector(".tileActs")?.remove(); }
+function tileActions(row, song) {
+  const open = row.querySelector(".tileActs"); closeTileActions(); if (open) return;
+  const box = document.createElement("div"); box.className = "tileActs";
+  for (const [act, label, icon] of TILE_ACTS) {
+    const b = document.createElement("button"); b.className = "icon"; b.dataset.act = act; b.innerHTML = svg(icon) + `<small>${label}</small>`; b.setAttribute("aria-label", `${label}: ${song.title}`);
+    box.append(b);
+  }
+  row.append(box);
+}
+document.addEventListener("click", (e) => { if (!e.target.closest('.tileActs, .row.tile [data-act="more"]')) closeTileActions(); }, true);
+scroller.addEventListener("scroll", closeTileActions, { passive: true });
+// ---------- the letter rail: only the letters that occur, when the list is in A–Z order ----------
+const lettersBox = $("letters"), letterBubble = $("letterBubble");
+let letterMap = [];
+function updateLetters() {
+  const folders = showingFolders(), field = ALPHA_SORTS[state.sort];
+  const names = !field ? [] : folders ? (state.groupBy === "year" || state.groupBy === "labels" ? [] : state.groups.map((g) => g.key)) : state.shown.map((s) => s[field]);
+  letterMap = names.length >= LETTERS_FROM ? letterIndex(names) : [];
+  const show = letterMap.length > 2 && !document.body.classList.contains("np");
+  lettersBox.classList.toggle("hide", !show); document.body.classList.toggle("hasLetters", show);
+  if (!show) return;
+  const r = scroller.getBoundingClientRect();
+  lettersBox.style.top = r.top + 6 + "px"; lettersBox.style.height = Math.max(0, r.height - 12) + "px"; lettersBox.style.left = r.right - lettersBox.offsetWidth - 2 + "px";
+  if (lettersBox.dataset.set !== letterMap.map((l) => l.letter).join("")) {
+    lettersBox.dataset.set = letterMap.map((l) => l.letter).join("");
+    lettersBox.replaceChildren(...letterMap.map((l) => { const s = document.createElement("span"); s.textContent = l.letter; return s; }));
+    lettersBox.style.left = r.right - lettersBox.offsetWidth - 2 + "px";
+  }
+}
+function letterAt(y) {
+  const r = lettersBox.getBoundingClientRect(); if (!letterMap.length) return;
+  const hit = letterMap[Math.max(0, Math.min(letterMap.length - 1, Math.floor(((y - r.top) / r.height) * letterMap.length)))];
+  scroller.scrollTop = topOf(hit.index); draw();
+  for (const s of lettersBox.children) s.classList.toggle("on", s.textContent === hit.letter);
+  letterBubble.textContent = hit.letter; letterBubble.classList.remove("hide");
+  letterBubble.style.top = Math.max(r.top, Math.min(r.bottom - 64, y - 32)) + "px"; letterBubble.style.left = r.left - 76 + "px";
+}
+lettersBox.addEventListener("pointerdown", (e) => { e.preventDefault(); lettersBox.setPointerCapture(e.pointerId); lettersBox.dataset.drag = "1"; letterAt(e.clientY); });
+lettersBox.addEventListener("pointermove", (e) => { if (lettersBox.dataset.drag) letterAt(e.clientY); });
+for (const ev of ["pointerup", "pointercancel"]) lettersBox.addEventListener(ev, () => { delete lettersBox.dataset.drag; letterBubble.classList.add("hide"); acted(); });
+addEventListener("resize", () => requestAnimationFrame(updateLetters));
 // ---------- a touch screen that calls itself a mouse (some car browsers): the first real touch switches to touch sizes ----------
 try { if (localStorage.getItem("touchSeen")) document.documentElement.dataset.touch = "1"; } catch (e) { /* private mode */ }
 document.addEventListener("touchstart", () => {
@@ -740,7 +798,7 @@ function renderLists() {
   if (!state.lists.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No playlists yet. Name one below."; box.append(p); }
   for (const pl of state.lists) {
     const row = document.createElement("div"); row.className = "plRow";
-    const open = document.createElement("button"); open.textContent = `${pl.name}  ·  ${pl.ids.length}`;
+    const open = document.createElement("button"); open.textContent = `${pl.icon ? pl.icon + "  " : ""}${pl.name}  ·  ${pl.ids.length}`;
     open.onclick = () => { $("listsDialog").close(); showPlaylist(pl.id); };
     const more = document.createElement("button"); more.className = "icon"; more.innerHTML = svg("more"); more.setAttribute("aria-label", "More for " + pl.name);
     more.onclick = () => { $("listsDialog").close(); openPlaylistMenu(pl); };
@@ -754,11 +812,19 @@ $("plCreate").onclick = async () => {
   await saveLists(playlists.create(state.lists, newId(), name)); $("plName").value = ""; renderLists();
 };
 function openPlaylistMenu(pl) {
-  state.menuList = pl.id;
+  state.menuList = pl.id; $("pdIcon").value = pl.icon || "";
+  $("pdIcons").replaceChildren(...LIST_ICONS.map((ic) => { const b = document.createElement("button"); b.type = "button"; b.textContent = ic; b.setAttribute("aria-pressed", String(pl.icon === ic)); b.onclick = () => setListIcon(ic); return b; }));
   $("pdTitle").textContent = pl.name; $("pdName").value = pl.name;
   $("pdKeep").classList.toggle("hide", source !== drive);
   $("plDialog").showModal();
 }
+async function setListIcon(icon) {
+  await saveLists(playlists.setIcon(state.lists, state.menuList, icon));
+  const pl = state.lists.find((p) => p.id === state.menuList); if (pl) openPlaylistMenu(pl);
+  refresh(false);
+}
+$("pdIcon").onchange = () => setListIcon($("pdIcon").value);
+$("pdIconOff").onclick = () => setListIcon("");
 $("pdClose").onclick = () => $("plDialog").close();
 $("pdRename").onclick = async () => { await saveLists(playlists.rename(state.lists, state.menuList, $("pdName").value)); $("pdTitle").textContent = $("pdName").value.trim() || $("pdTitle").textContent; refresh(false); };
 $("pdDelete").onclick = async () => {
@@ -806,7 +872,8 @@ function renderQuick() {
     const inIt = holds(pl, ids), some = !inIt && ids.some((id) => pl.ids.includes(id));
     const b = document.createElement("button"); b.type = "button"; b.className = "qkRow"; b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", inIt ? "true" : some ? "mixed" : "false");
     const art = document.createElement("span"); art.className = "qkArt"; const first = state.byId.get(pl.ids[0]);
-    if (first) Promise.resolve(source.coverUrl(first)).then((u) => { if (u) art.style.backgroundImage = `url("${u}")`; }).catch(() => {});
+    if (pl.icon) { art.textContent = pl.icon; art.classList.add("emoji"); }
+    else if (first) Promise.resolve(source.coverUrl(first)).then((u) => { if (u) art.style.backgroundImage = `url("${u}")`; }).catch(() => {});
     const text = document.createElement("span"); text.className = "qkText";
     const name = document.createElement("b"); name.textContent = pl.name; const n = document.createElement("small"); n.textContent = `${pl.ids.length} song${pl.ids.length === 1 ? "" : "s"}`;
     text.append(name, n); const tick = document.createElement("span"); tick.className = "qkTick";
@@ -1808,7 +1875,7 @@ async function runFind(kind, { more = false } = {}) {
   }
   renderFind();
 }
-$("find").onclick = () => { $("findDialog").showModal(); pollRequests(); if (find.tab === "top" && !find.top.length) runFind("top"); focusField($("fQuery")); };
+$("find").onclick = () => { renderListen(); $("findDialog").showModal(); pollRequests(); if (find.tab === "top" && !find.top.length) runFind("top"); focusField($("fQuery")); };
 $("fClose").onclick = () => $("findDialog").close();
 $("findDialog").addEventListener("close", () => { stopPreview(); });
 $("fGo").onclick = () => runFind("search");
@@ -2236,7 +2303,7 @@ $("npSwap").onclick = () => setPanel(true, panel.side === "left" ? "right" : "le
 // Sliders, the wave, text fields and strips that scroll sideways keep their own touch.
 // Touch events, not pointer events: the browser cancels pointers when it thinks a pinch began, but keeps sending touches.
 const SWIPE_PX = 70, SWIPE_START = 12, CLOSE_PX = 110, LONG_PRESS_MS = 550;
-const OWN_TOUCH = "#wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
+const OWN_TOUCH = "#letters, #wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
 let swipe = null;
 function stepTab(dir) {
   const tabs = [...$("groupTabs").children].filter((b) => !b.classList.contains("hide")), at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"), to = tabs[at + dir];
@@ -2995,8 +3062,8 @@ $("lyricsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") se
 player.addEventListener("timeupdate", () => followLyrics(false));
 
 // ---------- library tools on the PC: import, duplicates, low quality ----------
-const TOOL_TABS = { activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
-const TOOL_BOXES = { activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
+const TOOL_TABS = { name: "tTabName", activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
+const TOOL_BOXES = { name: "tNameBox", activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
 const CHECK_LABELS = { cover: "Cover", album: "Album", year: "Year", genre: "Genre", language: "Language", popularity: "Views", loudness: "Loudness", lyrics: "Lyrics" };
 const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
 const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
@@ -3012,6 +3079,7 @@ function toolsTab(tab) {
   selectTab(Object.values(TOOL_TABS), TOOL_TABS[tab]);
   for (const [t, box] of Object.entries(TOOL_BOXES)) $(box).classList.toggle("hide", tab !== t);
   if (tab === "activity") loadActivity();
+  if (tab === "name") loadRec();
   if (tab === "dup") loadDups();
   if (tab === "follow") loadFollows();
   if (tab === "watch") loadWatched();
@@ -3226,7 +3294,7 @@ function renderLow() {
 function renderTools() {
   $("tFilters").classList.add("hide"); $("tGo").classList.add("hide");
   if (!(tools.job && tools.job.state === "running")) $("tStatus").textContent = "";
-  const draw = { import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
+  const draw = { name: renderNames, import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
   if (draw) draw(); else $("tList").replaceChildren();
 }
 function rowOf(title, sub, buttons = []) {
@@ -3241,6 +3309,106 @@ function button(label, onclick, aria) {
   const b = document.createElement("button"); b.textContent = label; b.onclick = onclick; if (aria) b.setAttribute("aria-label", aria);
   return b;
 }
+// name songs: listen to files without a proper name and propose the right one
+tools.named = []; tools.namePick = new Set(); tools.rec = null;
+async function loadRec() {
+  try { tools.rec = await (await fetch("api/tools/recognize", { cache: "no-store" })).json(); } catch (e) { tools.rec = null; }
+  const on = tools.rec && Object.values(tools.rec).some((e) => e.on && e.ready);
+  $("tNameState").textContent = on ? "" : "Switch song recognition on first: Settings → Set up → Song recognition.";
+  $("tNameScan").disabled = !on;
+  renderRec();
+}
+const AGREE = { true: "both services agree", false: "the services disagree: check before fixing", null: "one service" };
+function renderNames() {
+  $("tList").replaceChildren(...tools.named.map((x) => {
+    const row = document.createElement("label"); row.className = "frow";
+    const box = document.createElement("input"); box.type = "checkbox"; box.disabled = !x.match; box.checked = tools.namePick.has(x.id);
+    box.onchange = () => { if (box.checked) tools.namePick.add(x.id); else tools.namePick.delete(x.id); renderTools(); };
+    const text = document.createElement("div"); text.className = "text"; const m = x.match;
+    const t = document.createElement("div"); t.className = "title"; t.textContent = m ? `${m.title} · ${m.artist}` : "Not recognised";
+    const sub = document.createElement("div"); sub.className = "artist";
+    sub.textContent = m ? [m.album, m.year, AGREE[String(x.agree)], x.dup && "already in your library under this name"].filter(Boolean).join(" · ") : Object.values(x.errors || {}).join("; ");
+    const was = document.createElement("div"); was.className = "dim small"; was.textContent = "now: " + (x.file || x.title) + (x.other ? ` · other answer: ${x.other.title} · ${x.other.artist}` : "");
+    text.append(t, sub, was);
+    const play = document.createElement("button"); play.textContent = "▶"; play.setAttribute("aria-label", "Listen"); play.onclick = (e) => { e.preventDefault(); startFrom(x.id); };
+    row.append(box, text, play); return row;
+  }));
+  const n = tools.namePick.size;
+  $("tGo").classList.toggle("hide", !tools.named.length); $("tGo").textContent = `Fix ${n} name${n === 1 ? "" : "s"}`; $("tGo").disabled = !n;
+}
+$("tNameScan").onclick = async () => {
+  tools.named = []; renderTools();
+  try {
+    follow(await postJson("api/tools/identify/scan", {}), (j) => {
+      tools.named = j.result.items; tools.namePick = new Set(j.result.items.filter((x) => x.match && x.agree !== false && !x.dup).map((x) => x.id)); renderTools();
+      $("tStatus").textContent = j.result.items.length ? `${j.result.found} recognised, ${j.result.missed} not.` : "Every song has a proper name.";
+    });
+  } catch (e) { $("tStatus").textContent = e.message; }
+};
+function renderRec() {
+  const r = tools.rec; if (!r) return;
+  $("recShazam").checked = r.shazam.on; $("recAcoust").checked = r.acoustid.on;
+  $("recShazamWhy").textContent = r.shazam.ready ? "Ready." : r.shazam.why; $("recAcoustWhy").textContent = r.acoustid.ready ? "Ready." : r.acoustid.why;
+  $("recKey").placeholder = r.acoustid.key ? "a key is saved" : "from acoustid.org → New application";
+}
+async function saveRec(extra = {}) {
+  try { tools.rec = await postJson("api/tools/recognize", { shazam: $("recShazam").checked, acoustid: $("recAcoust").checked, ...extra }); $("recState").textContent = "Saved."; }
+  catch (e) { $("recState").textContent = e.message; }
+  renderRec(); renderListen();
+}
+$("recShazam").onchange = () => saveRec(); $("recAcoust").onchange = () => saveRec();
+$("recSave").onclick = () => { saveRec({ acoustid_key: $("recKey").value.trim() }); $("recKey").value = ""; };
+// ---------- listen: name the song that is playing around you ----------
+const LISTEN_MS = 10000;
+const heardNow = { stream: null, match: null };
+function renderListen() {
+  const can = !!(navigator.mediaDevices && window.MediaRecorder) && (source === drive || source === desktop);
+  $("fListen").classList.toggle("hide", !can);
+}
+function listenStop() { heardNow.stream?.getTracks().forEach((t) => t.stop()); heardNow.stream = null; $("lsMeter").classList.remove("on"); }
+async function listenStart() {
+  heardNow.match = null;
+  for (const id of ["lsFound", "lsGet", "lsAgain"]) $(id).classList.add("hide");
+  $("lsText").textContent = "Hold the device towards the music."; if (!$("listenDialog").open) $("listenDialog").showModal();
+  let blob;
+  try {
+    heardNow.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const rec = new MediaRecorder(heardNow.stream), parts = [];
+    rec.ondataavailable = (e) => parts.push(e.data);
+    const done = new Promise((ok) => { rec.onstop = ok; });
+    rec.start(); $("lsMeter").classList.add("on"); $("lsMeter").style.setProperty("--ms", LISTEN_MS + "ms");
+    await new Promise((ok) => setTimeout(ok, LISTEN_MS));
+    if (rec.state !== "inactive") rec.stop(); await done;
+    blob = new Blob(parts, { type: rec.mimeType || "audio/webm" });
+  } catch (e) { listenStop(); $("lsText").textContent = "The microphone could not be used: " + e.message; $("lsAgain").classList.remove("hide"); return; }
+  listenStop();
+  if (!$("listenDialog").open) return;
+  try {
+    if (source === drive) {
+      const name = `heard-${Date.now()}.${blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm"}`;
+      await drive.leaveClip(new File([blob], name, { type: blob.type }), name);
+      await drive.drop([{ type: "change", listen: name, by: deviceName }]);
+      $("lsText").textContent = "Sent to your PC. It names the song and gets it; look under Requests in a moment."; $("lsAgain").classList.remove("hide"); return;
+    }
+    $("lsText").textContent = "Looking it up…";
+    const audio = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.readAsDataURL(blob); });
+    const got = await postJson("api/identify", { audio, mime: blob.type });
+    if (!got.match) { $("lsText").textContent = "Not recognised. " + Object.values(got.errors || {}).join("; "); $("lsAgain").classList.remove("hide"); return; }
+    heardNow.match = got.match;
+    $("lsTitle").textContent = got.match.title; $("lsArtist").textContent = got.match.artist; $("lsAlbum").textContent = [got.match.album, got.match.year].filter(Boolean).join(" · ");
+    $("lsCover").hidden = !got.match.cover_url; if (got.match.cover_url) $("lsCover").src = got.match.cover_url;
+    $("lsFound").classList.remove("hide"); $("lsText").textContent = got.have ? "You already have this song." : "";
+    $("lsGet").classList.toggle("hide", !!got.have); $("lsAgain").classList.remove("hide");
+  } catch (e) { $("lsText").textContent = "Could not look it up: " + e.message; $("lsAgain").classList.remove("hide"); }
+}
+$("fListen").onclick = listenStart; $("lsAgain").onclick = listenStart;
+$("lsClose").onclick = () => $("listenDialog").close();
+$("listenDialog").addEventListener("close", listenStop);
+$("lsGet").onclick = async () => {
+  const m = heardNow.match; if (!m) return;
+  try { await postJson("api/requests", { artist: m.artist, title: m.title, by: deviceName }); $("listenDialog").close(); toast(`Requested ${m.title}`); pollRequests(); }
+  catch (e) { $("lsText").textContent = e.message; }
+};
 // check songs: what is missing, and fix it
 async function loadCheck() {
   $("tStatus").textContent = "Checking…";
@@ -3397,6 +3565,14 @@ $("tExpGo").onclick = async () => {
 $("tGo").onclick = async () => {
   $("tGo").disabled = true;
   try {
+    if (tools.tab === "name") {
+      const items = tools.named.filter((x) => x.match && tools.namePick.has(x.id)).map((x) => ({ id: x.id, ...x.match }));
+      const r = await postJson("api/tools/identify/apply", { items, better: $("tNameBetter").checked });
+      tools.named = tools.named.filter((x) => !tools.namePick.has(x.id) || r.failed.some((f) => f.id === x.id)); tools.namePick = new Set();
+      await reload(); renderTools();
+      $("tStatus").textContent = `${r.renamed} named` + (r.queued ? ` · ${r.queued} better cop${r.queued === 1 ? "y" : "ies"} requested` : "") + (r.failed.length ? ` · ${r.failed.length} failed: ${r.failed[0].reason}` : "");
+      return;
+    }
     if (tools.tab === "import") {
       const picks = tools.scan.items.filter((it) => tools.choice.get(it.n) !== "skip")
         .map((it) => ({ n: it.n, action: tools.choice.get(it.n), ...(tools.names.get(it.n) || {}) }));
@@ -3603,6 +3779,7 @@ async function loadPlaying() {
 }
 function renderSettings() {
   const isPc = source === desktop;
+  $("recBox").classList.toggle("hide", source !== desktop); if (source === desktop) loadRec();
   renderYt(); renderHabits(); renderPlaying(); renderInstall(); $("devName").value = deviceName;
   renderKept();
   $("setPc").classList.toggle("hide", !isPc);

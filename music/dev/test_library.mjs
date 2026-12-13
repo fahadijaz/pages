@@ -121,3 +121,21 @@ assert.deepEqual(listsFromFiles("x", songsA), []);
   assert.deepEqual(groupKeys(songs[2], "labels"), [NO_LABEL]);
 }
 console.log("library: all checks passed");
+
+// letter rail, A–Z folders, playlist icons
+{
+  const { letterIndex, groupsOf, playlists, listsFromFiles, listsToFiles, cleanIcon } = await import("../library.js");
+  const assert = (await import("node:assert")).strict;
+  assert.deepEqual(letterIndex(["Adele", "aurora", "Ørjan", "Élan", "Kygo", "2Pac", "kent"]).map((l) => l.letter + l.index), ["A0", "O2", "E3", "K4", "#5"]);
+  assert.deepEqual(letterIndex([]), []);
+  const songs = [{ id: "1", artist: "Zed" }, { id: "2", artist: "Zed" }, { id: "3", artist: "abba" }];
+  assert.deepEqual(groupsOf(songs, "artist").map((g) => g.key), ["Zed", "abba"]);
+  assert.deepEqual(groupsOf(songs, "artist", true).map((g) => g.key), ["abba", "Zed"]);
+  let lists = playlists.setIcon(playlists.create([], "p", "Car"), "p", " 🚗 ");
+  assert.equal(lists[0].icon, "🚗");
+  assert.equal(cleanIcon("Drive"), "Dr");
+  const stored = listsToFiles(lists, []);
+  assert.equal(stored[0].icon, "🚗");
+  assert.equal(listsFromFiles(stored, [])[0].icon, "🚗");
+  console.log("library extras: all checks passed");
+}

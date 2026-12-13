@@ -51,6 +51,7 @@
 </header>
 
 <div id="filterHint" class="hide" role="status"><span id="fhText"></span> <button id="fhAll" class="primary">Show all matches</button></div>
+<nav id="letters" class="hide" aria-label="Jump to a letter"></nav><div id="letterBubble" class="hide" aria-hidden="true"></div>
 <main id="scroller" tabindex="-1" aria-label="Songs (arrow keys move, Shift selects)">
   <div id="rows"></div>
   <div id="empty" class="hide">
@@ -411,6 +412,16 @@
     <p id="ytState" class="status" role="status"></p>
     <div id="ytUsage" class="usage"></div>
   </details>
+  <details class="desk tabSetup" id="recBox">
+    <summary>Song recognition <span class="dim">(off until you switch it on)</span></summary>
+    <p class="dim">Names a song from its sound: the <b>Listen</b> button in Get new music, and <b>Name songs</b> in Library tools. Both ways compute a fingerprint
+      (numbers, not the sound) on this PC and send it to an outside service. Songs you only play are never sent.</p>
+    <label class="check"><input type="checkbox" id="recShazam"> <span><b>Clips and files</b>: fingerprint goes to Shazam. Works for the microphone. <span id="recShazamWhy" class="dim"></span></span></label>
+    <label class="check"><input type="checkbox" id="recAcoust"> <span><b>Whole files only</b>: fingerprint and length go to acoustid.org. Second opinion for library files. <span id="recAcoustWhy" class="dim"></span></span></label>
+    <label class="line">Application key <input id="recKey" type="text" autocomplete="off" spellcheck="false" placeholder="from acoustid.org → New application"><button id="recSave">Save</button></label>
+    <p class="dim">Install on this PC: <code>python -m pip install shazamio</code> and, for whole files, the <code>fpcalc</code> program (Chromaprint) on PATH.</p>
+    <p id="recState" class="status" role="status"></p>
+  </details>
   <details class="desk" id="habitBox">
     <summary>Your listening on this device</summary>
     <p class="dim">The player notes which songs you finish and which you skip, and for how long you listen. It stays in this browser and is sent nowhere.
@@ -430,6 +441,7 @@
     <button id="tTabDup" role="tab">Duplicates</button>
     <button id="tTabLow" role="tab">Low quality</button>
     <button id="tTabCheck" role="tab">Check songs</button>
+    <button id="tTabName" role="tab">Name songs</button>
     <button id="tTabCovers" role="tab">Covers</button>
     <button id="tTabExport" role="tab">Export</button>
     <button id="tTabActivity" role="tab">Activity</button>
@@ -452,6 +464,12 @@
       <button id="tFixLoud">Measure loudness</button><button id="tFixLyrics">Find lyrics</button>
       <label class="check"><input type="checkbox" id="tCheckAll"> Tick all shown</label>
     </div>
+  </div>
+  <div id="tNameBox" class="hide">
+    <p class="dim">Listens to songs that have no proper name (no artist, "Track 03", a recorder's file name) and proposes the right artist, title, album, year and cover.
+      Nothing changes until you press Fix. <span id="tNameState"></span></p>
+    <div class="bar wrap"><button id="tNameScan" class="primary">Check songs without a name</button>
+      <label class="check"><input type="checkbox" id="tNameBetter"> Also get a better copy of each (the old file is kept in _replaced)</label></div>
   </div>
   <div id="tLowBox" class="hide">
     <p class="dim">Finds songs below the bitrate limit, or that sound converted from a low-quality copy. Ticked songs are downloaded again; the old file is kept in _replaced in the music folder and comes back if the download fails.</p>
@@ -501,6 +519,7 @@
     <div class="search"><input id="fQuery" type="search" placeholder="Song, artist or album" autocomplete="off" aria-label="Find music"></div>
     <select id="fKind" aria-label="Search in"></select>
     <button id="fGo" class="primary" aria-label="Search"><span class="words">Search</span></button>
+    <button id="fListen" class="hide" aria-label="Listen: name the song that is playing around you" title="Name the song that is playing around you">🎙 <span class="words">Listen</span></button>
   </div>
   <div id="fRecent" class="recent hide" role="group" aria-label="Recent searches"></div>
   <div class="bar tabs" role="tablist" aria-label="Find music">
@@ -621,9 +640,19 @@
   <div class="actions"><button id="atClose">Close</button></div>
 </dialog>
 
+<dialog id="listenDialog">
+  <h2>Listening…</h2>
+  <div id="lsMeter" class="lsMeter" aria-hidden="true"><span></span></div>
+  <p id="lsText" class="status" role="status"></p>
+  <div id="lsFound" class="hide"><img id="lsCover" alt="" hidden><div><b id="lsTitle"></b><div id="lsArtist"></div><div id="lsAlbum" class="dim"></div></div></div>
+  <div class="actions"><button id="lsClose">Close</button><button id="lsAgain" class="hide">Listen again</button><button id="lsGet" class="primary hide">Get it</button></div>
+</dialog>
+
 <dialog id="plDialog">
   <h2 id="pdTitle"></h2>
   <label class="line">Name <input id="pdName" type="text" autocomplete="off"><button id="pdRename">Rename</button></label>
+  <div class="line">Icon <input id="pdIcon" type="text" maxlength="8" autocomplete="off" aria-label="Icon: type any emoji or two letters" placeholder="🙂"><button id="pdIconOff">None</button></div>
+  <div id="pdIcons" class="iconGrid" role="group" aria-label="Pick an icon"></div>
   <div class="choices column">
     <button id="pdExport" class="big">Save as M3U file</button>
     <button id="pdKeep" class="big hide">Keep these songs on this device</button>

@@ -48,7 +48,27 @@ export function groupKey(song, by) {
   return "";
 }
 /** Folders of a song list: [{key, count, sample (first song)}], biggest first (years: newest first). */
-export function groupsOf(list, by) {
+/** Sorts that put names in A–Z order; with one of them folders are A–Z too and the letter rail shows. */
+export const ALPHA_SORTS = { title: "title", artist: "artist", album: "album" };
+/** Fewest items for the letter rail to be worth showing. */
+export const LETTERS_FROM = 30;
+/**
+ * The letters a sorted list of names starts with, each with the place of its first name:
+ * [{ letter, index }]. Only letters that occur; names starting with anything else go under "#".
+ */
+export function letterIndex(names) {
+  const out = []; let last = "";
+  names.forEach((n, i) => {
+    const c = fold(String(n || "")).trim().charAt(0).toUpperCase(), letter = c >= "A" && c <= "Z" ? c : c > "Z" ? c : "#";
+    if (letter !== last && !out.some((o) => o.letter === letter)) { out.push({ letter, index: i }); last = letter; }
+  });
+  return out;
+}
+/** Icons offered for playlists (any emoji can be typed instead). */
+export const LIST_ICONS = ["🎵", "❤️", "🚗", "🏃", "🧘", "🎉", "😴", "🕌", "📚", "☕", "🌙", "🔥", "🎸", "🎹", "🎤", "💃", "🌧️", "🏖️", "👶", "⭐"];
+/** A playlist icon as typed: one emoji or up to two letters. */
+export const cleanIcon = (v) => [...String(v || "").trim()].slice(0, /^[\p{L}\p{N}]/u.test(String(v || "").trim()) ? 2 : 4).join("");
+export function groupsOf(list, by, alpha = false) {
   const map = new Map();
   for (const s of list) for (const k of groupKeys(s, by)) {    // a song with two labels is in two folders
     const g = map.get(fold(k));                                 // "AURORA" and "Aurora" are one folder
@@ -57,6 +77,7 @@ export function groupsOf(list, by) {
   const out = [...map.values()];
   if (by === "labels") return out.sort((a, b) => (a.key === NO_LABEL) - (b.key === NO_LABEL) || fold(a.key).localeCompare(fold(b.key)));
   if (by === "year") return out.sort((a, b) => b.key.localeCompare(a.key));
+  if (alpha) return out.sort((a, b) => fold(a.key).localeCompare(fold(b.key)));
   return out.sort((a, b) => b.count - a.count || fold(a.key).localeCompare(fold(b.key)));
 }
 
@@ -250,6 +271,7 @@ export const playlists = {
   create: (list, id, name) => [...list, { id, name: (name || "").trim() || "New playlist", ids: [] }],
   rename: (list, id, name) => list.map((p) => (p.id === id && (name || "").trim() ? { ...p, name: name.trim() } : p)),
   remove: (list, id) => list.filter((p) => p.id !== id),
+  setIcon: (list, id, icon) => list.map((p) => (p.id === id ? { ...p, icon: cleanIcon(icon) } : p)),
   /** Add songs at the end, skipping ones already in it. */
   add: (list, id, songIds) => list.map((p) => (p.id === id ? { ...p, ids: [...p.ids, ...songIds.filter((s, i, a) => !p.ids.includes(s) && a.indexOf(s) === i)] } : p)),
   take: (list, id, songId) => list.map((p) => (p.id === id ? { ...p, ids: p.ids.filter((s) => s !== songId) } : p)),
@@ -265,12 +287,12 @@ export const playlists = {
 export function listsFromFiles(stored, songs) {
   const byFile = new Map(songs.filter((s) => s.file).map((s) => [s.file, s.id]));
   return (Array.isArray(stored) ? stored : []).filter((p) => p && p.id && Array.isArray(p.files)).map((p) => ({
-    id: String(p.id), name: String(p.name || "Playlist"),
+    id: String(p.id), name: String(p.name || "Playlist"), ...(p.icon ? { icon: cleanIcon(p.icon) } : {}),
     ids: p.files.map((f) => byFile.get(f)).filter(Boolean),
     missing: p.files.filter((f) => !byFile.has(f)),
   }));
 }
 export function listsToFiles(lists, songs) {
   const byId = new Map(songs.map((s) => [s.id, s.file]));
-  return lists.map((p) => ({ id: p.id, name: p.name, files: [...p.ids.map((id) => byId.get(id)).filter(Boolean), ...(p.missing || [])] }));
+  return lists.map((p) => ({ id: p.id, name: p.name, ...(p.icon ? { icon: p.icon } : {}), files: [...p.ids.map((id) => byId.get(id)).filter(Boolean), ...(p.missing || [])] }));
 }

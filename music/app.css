@@ -805,3 +805,44 @@ button.big { background: transparent; border: 0; border-bottom: 1px solid var(--
 .row.tile.playing .initials { opacity: 0; }
 dialog h2:focus, dialog h3:focus, dialog [tabindex="-1"]:focus { outline: none; }
 fieldset.look .bar.wrap:has(> .hide:only-child) { display: none; }
+
+/* =========================================== the letter rail and its bubble */
+#letters { position: fixed; z-index: 6; width: 26px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 6px 0;
+  border-radius: 13px; background: color-mix(in srgb, var(--raise) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  font-size: 11px; font-weight: 700; color: var(--dim); touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
+#letters span { flex: 1 1 0; min-height: 0; display: grid; place-items: center; width: 100%; pointer-events: none; line-height: 1; }
+#letters span.on { color: var(--accent); }
+:root[data-touch] #letters, #letters { width: 26px; }
+@media (pointer: coarse) and (min-width: 1000px) { #letters { width: 40px; font-size: 15px; border-radius: 20px; } }
+:root[data-size="large"] #letters { width: 40px; font-size: 15px; border-radius: 20px; }
+#letterBubble { position: fixed; z-index: 7; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; font-weight: 700;
+  color: var(--accent); background: var(--card); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); pointer-events: none; }
+body.hasLetters #rows { margin-right: 30px; }
+@media (pointer: coarse) and (min-width: 1000px) { body.hasLetters #rows { margin-right: 46px; } }
+:root[data-size="large"] body.hasLetters #rows { margin-right: 46px; }
+body.np #letters { display: none; }
+
+/* =========================================== tiles: the four actions over the picture */
+.tileActs { position: absolute; left: 4px; right: 4px; top: 4px; aspect-ratio: 1; z-index: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px;
+  border-radius: var(--r-cover); background: rgba(10, 12, 16, .72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); animation: pop var(--t-fast, .18s) ease-out; }
+.tileActs button { position: static !important; width: auto !important; height: auto !important; min-width: 0 !important; min-height: 0 !important; display: flex !important; flex-direction: column;
+  gap: 4px; align-items: center; justify-content: center; border-radius: 14px; background: rgba(255, 255, 255, .12) !important; color: #fff; }
+.tileActs button small { font-size: 11px; font-weight: 600; line-height: 1.1; text-align: center; }
+.tileActs button svg { width: var(--icon) !important; height: var(--icon) !important; }
+@keyframes pop { from { opacity: 0; transform: scale(.94); } }
+
+/* =========================================== playlist icons */
+.iconGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--ctl), 1fr)); gap: 6px; margin: 6px 0 12px; }
+.iconGrid button { padding: 0; font-size: 22px; min-height: var(--ctl); background: var(--raise); }
+.iconGrid button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+#pdIcon { width: 4.5em; flex: none; text-align: center; font-size: 20px; }
+.qkArt.emoji { font-size: calc(var(--cover) * .55); background-image: none !important; }
+
+/* =========================================== listening */
+.lsMeter { height: 6px; border-radius: 3px; background: var(--raise); overflow: hidden; margin: 14px 0; }
+.lsMeter span { display: block; height: 100%; width: 0; background: var(--accent); }
+.lsMeter.on span { width: 100%; transition: width var(--ms, 10s) linear; }
+#lsFound { display: flex; gap: 14px; align-items: center; margin: 8px 0 12px; }
+#lsFound img { width: 96px; height: 96px; border-radius: var(--r-cover); object-fit: cover; }
+#lsFound b { font-size: var(--fs-l); }
+#recBox label.check { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; }
