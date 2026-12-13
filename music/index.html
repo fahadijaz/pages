@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Music</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#10141a">
@@ -73,7 +73,7 @@
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
 <div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
-<div id="tapBar" class="hide" role="status"><span id="tapText"></span><button id="tapCancel">Cancel</button></div>
+<div id="tapBar" class="hide" role="status"><span id="tapText"></span><button id="tapPlay" class="primary">Play</button><button id="tapCancel" class="icon" aria-label="No, keep the song playing">✕</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
   <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
   <b id="selN"></b>
@@ -105,6 +105,7 @@
     <button id="queueBtn" class="icon" aria-label="Up next" title="Up next (Q)"><span id="queueN" class="badge hide"></span></button>
     <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
     <button id="speedBtn" class="speed" aria-label="Playback speed" title="Playback speed">1×</button>
+    <button id="npStation" class="icon" aria-label="Start a station from this song" title="Station: songs like this one"></button>
   </div>
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
@@ -290,7 +291,7 @@
   </fieldset>
   <fieldset class="look"><legend>Playing on this device</legend>
     <div class="group"><b>Starting a song from a list</b> <span class="dim">(while another one plays)</span>
-      <label><input type="radio" name="tapMode" value="delay"> After a short delay <span class="dim">(tap again or Cancel to stop it)</span></label>
+      <label><input type="radio" name="tapMode" value="ask"> Tap, then confirm <span class="dim">(the first tap only marks the song; tap it again or press Play)</span></label>
       <label><input type="radio" name="tapMode" value="now"> Immediately</label>
       <label><input type="radio" name="tapMode" value="double"> Double tap</label></div>
     <div class="group"><b>Continue where I stopped</b>
@@ -570,6 +571,15 @@
   <div id="ruFilter" class="chips" role="group" aria-label="Show"></div>
   <div id="ruList" class="flist"></div>
   <div class="bar wrap"><button id="ruRetry" class="primary hide">Try the failed ones again</button></div>
+</dialog>
+
+<dialog id="folderDialog">
+  <h2 id="fdTitle">Folder</h2>
+  <p class="dim">Every song in this folder and the folders inside it gets this language and genre. A language you chose for a single song still wins.</p>
+  <label class="line">Language <select id="fdLang"></select></label>
+  <label class="line">Genre <input id="fdGenre" type="text" list="fdGenres" maxlength="40" autocomplete="off" placeholder="e.g. Folk, Qawwali, Pop"><datalist id="fdGenres"></datalist></label>
+  <div class="bar wrap"><button id="fdSave" class="primary">Save</button></div>
+  <p id="fdStatus" class="status" role="status"></p>
 </dialog>
 
 <dialog id="labelDialog">

@@ -1,18 +1,21 @@
 // Playback rules that do not touch the page: how a tap starts a song, where a long item continues,
 // what kind an item is, and the speeds offered. Tested in dev/test_playback.mjs.
 
-export const PLAY_DELAY_MS = 900;          // a tap on a row starts the song after this, while another one plays
+export const ASK_MS = 5000;                // "Play …?" waits this long for a second tap, then goes away
 export const DOUBLE_TAP_MS = 380;          // two taps on the same row within this count as a double tap
-export const TAP_MODES = { delay: "After a short delay", now: "Immediately", double: "Double tap" };
+export const TAP_MODES = { ask: "Tap, then confirm", now: "Immediately", double: "Double tap" };
 
-/** What a tap on a row does.
+/** What a tap on a row does while music plays. An accidental tap must never change the song by itself.
+ *  ask: the first tap only marks the song and offers Play; a second tap on it (or Play) starts it.
  *  @param {{mode: string, playing: boolean, pending: string, lastTap: {id: string, at: number}}} s
- *  @returns {"play"|"arm"|"cancel"|"wait"} play now, start the countdown, cancel the countdown, or wait for a second tap */
+ *  @returns {"play"|"arm"|"wait"} play now, mark it and ask, or wait for a second quick tap */
 export function tapAction(id, s, now = Date.now()) {
   if (s.mode === "now" || !s.playing) return "play";
   if (s.mode === "double") return s.lastTap && s.lastTap.id === id && now - s.lastTap.at <= DOUBLE_TAP_MS ? "play" : "wait";
-  return s.pending === id ? "cancel" : "arm";
+  return s.pending === id ? "play" : "arm";
 }
+/** Old setting names to the current ones. */
+export const tapMode = (v) => (v === "delay" ? "ask" : TAP_MODES[v] ? v : "ask");
 
 // ---------- continue where I stopped ----------
 export const RESUME_MIN_S = 720;           // "long items" start here (12 minutes)

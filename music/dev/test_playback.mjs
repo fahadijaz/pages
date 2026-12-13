@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { tapAction, resumes, notePosition, resumeAt, kindOf, clampSpeed, speedLabel, rankLists, noteUse, RESUME_KEEP } from "../playback.js";
+import { tapMode, tapAction, resumes, notePosition, resumeAt, kindOf, clampSpeed, speedLabel, rankLists, noteUse, RESUME_KEEP } from "../playback.js";
 import { clock } from "../library.js";
 
-assert.equal(tapAction("a", { mode: "delay", playing: false }), "play");
-assert.equal(tapAction("a", { mode: "delay", playing: true, pending: "" }), "arm");
-assert.equal(tapAction("a", { mode: "delay", playing: true, pending: "a" }), "cancel");
-assert.equal(tapAction("b", { mode: "delay", playing: true, pending: "a" }), "arm");
+assert.equal(tapAction("a", { mode: "ask", playing: false }), "play");
+assert.equal(tapAction("a", { mode: "ask", playing: true, pending: "" }), "arm");
+assert.equal(tapAction("a", { mode: "ask", playing: true, pending: "a" }), "play");
+assert.equal(tapAction("b", { mode: "ask", playing: true, pending: "a" }), "arm");
+assert.equal(tapMode("delay"), "ask"); assert.equal(tapMode("now"), "now"); assert.equal(tapMode("x"), "ask");
 assert.equal(tapAction("a", { mode: "now", playing: true }), "play");
 assert.equal(tapAction("a", { mode: "double", playing: true, lastTap: { id: "a", at: 1000 } }, 1200), "play");
 assert.equal(tapAction("a", { mode: "double", playing: true, lastTap: { id: "a", at: 1000 } }, 1500), "wait");

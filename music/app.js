@@ -12,7 +12,8 @@ import { failedHelp, embedUrl } from "./find.js";
 import { rankLists, noteUse } from "./playback.js";
 import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
-import { tapAction, PLAY_DELAY_MS, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
+import { tapMode, ASK_MS } from "./playback.js";
+import { tapAction, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
 import { stationFrom } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
@@ -40,6 +41,7 @@ const ICON = {
   back: "M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z", plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z",
   check: "M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z", chevron: "M9.3 6.7L8 8l4 4-4 4 1.3 1.3L14.6 12z",
   look: "M12 3a9 9 0 100 18 9 9 0 000-18zm0 16V5a7 7 0 010 14z",
+  radio: "M3.2 6.2C2.5 6.4 2 7.2 2 8v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2H8.3l8.3-3.3L15.9 1 3.2 6.2zM7 20a3 3 0 110-6 3 3 0 010 6zm13-8h-2v-2h-2v2H4V8h16v4z",
   play: "M8 5v14l11-7z", pause: "M6 5h4v14H6zm8 0h4v14h-4z", next: "M6 6l8.5 6L6 18zM16 6h2v12h-2z", prev: "M18 6l-8.5 6L18 18zM6 6h2v12H6z",
   shuffle: "M10.6 9.2L5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4l-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2z",
   repeat: "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z",
@@ -300,6 +302,7 @@ const drive = {
     if (ch.played) { song.plays = (song.plays || 0) + 1; song.lastPlayed = Date.now(); msg.played = true; }
     if ("labels" in ch) { song.labels = ch.labels; msg.labels = ch.labels; }
     if (ch.artistLabels) msg.artistLabels = ch.artistLabels;
+    if (ch.folderRule) msg.folderRule = ch.folderRule;
     if ("fav" in ch || "lang" in ch || "labels" in ch) {
       const o = this.overlay[song.file] || (this.overlay[song.file] = {});
       if ("labels" in ch) o.labels = ch.labels;
@@ -494,7 +497,7 @@ function showBanner(pl) {
   const n = state.shown.length;
   $("bInfo").textContent = pl && pl.station ? `${n} songs like it · more are added as it plays` : `${n} song${n === 1 ? "" : "s"}` + (pl || folder ? "" : " in your library");
   $("bClose").title = folder ? `Back to all ${GROUPS[state.groupBy].toLowerCase()}` : "Back to all songs"; $("bClose").setAttribute("aria-label", $("bClose").title);
-  $("bMore").classList.toggle("hide", !pl);
+  $("bMore").classList.toggle("hide", !pl && !(state.groupBy === "folder" && state.group !== null && source !== local));
   $("bPlay").disabled = $("bShuffle").disabled = !n;
 }
 /** True while the library is shown as folders (artists, albums, ...) rather than songs. */
@@ -642,22 +645,21 @@ rowsBox.addEventListener("click", (e) => {
   else if (act === "artist") openArtist(song.artist);
   else tapPlay(song.id);
 });
-// ---------- a tap on a row: a moment to change one's mind before the music changes ----------
-const tap = { mode: "delay", pending: "", timer: 0, lastTap: null };
+// ---------- a tap on a row while music plays: an accidental tap never changes the song ----------
+const tap = { mode: "ask", pending: "", timer: 0, lastTap: null };
 function tapPlay(id) {
   const what = tapAction(id, { mode: tap.mode, playing: !!state.current && !player.paused, pending: tap.pending, lastTap: tap.lastTap });
   tap.lastTap = { id, at: Date.now() };
   if (what === "play") { cancelTap(); startFrom(id); return; }
-  if (what === "cancel") { cancelTap(); return; }
   if (what === "wait") { toast("Tap twice to play"); return; }
-  cancelTap(true);
+  cancelTap(true);                                            // ask: mark the song and offer Play; nothing starts by itself
   const song = state.byId.get(id);
   tap.pending = id;
-  tap.timer = setTimeout(() => { cancelTap(); startFrom(id); }, PLAY_DELAY_MS);
-  $("tapText").textContent = `Playing ${song ? song.title : ""}…`; $("tapBar").classList.remove("hide");
-  document.documentElement.style.setProperty("--play-delay", PLAY_DELAY_MS + "ms");
+  tap.timer = setTimeout(() => cancelTap(), ASK_MS);
+  $("tapText").textContent = `Play ${song ? song.title : "this song"}?`; $("tapBar").classList.remove("hide");
   draw(true);
 }
+$("tapPlay").onclick = () => { const id = tap.pending; cancelTap(); if (id) startFrom(id); };
 function cancelTap(keepBar) {
   clearTimeout(tap.timer);
   if (!tap.pending) return;
@@ -695,7 +697,31 @@ $("bShuffle").onclick = () => {
   if (!state.shuffle) toggleShuffle();
   startFrom(state.shown[Math.floor(Math.random() * state.shown.length)].id);
 };
-$("bMore").onclick = () => { const pl = currentList(); if (pl && pl.station) openStationMenu(); else if (pl) openPlaylistMenu(pl); };
+$("bMore").onclick = () => {
+  const pl = currentList();
+  if (pl && pl.station) openStationMenu(); else if (pl) openPlaylistMenu(pl); else if (state.groupBy === "folder" && state.group !== null) openFolderRule(state.group);
+};
+// ---------- a folder decides language and genre (kept by the PC) ----------
+function openFolderRule(folder) {
+  const songs = state.all.filter((s) => groupKey(s, "folder") === folder), first = songs[0];
+  $("fdTitle").textContent = folder === "Main folder" ? "Main folder" : folder.split("/").pop();
+  $("fdLang").replaceChildren(new Option("Not set (worked out per song)", ""), ...[...$("langFilter").options].filter((o) => o.value && o.value !== "?").map((o) => new Option(o.value, o.value)));
+  $("fdLang").value = first && first.langSource === "folder" ? (first.langs || [])[0] || "" : "";
+  const genres = [...new Set(state.all.map((s) => s.genre).filter(Boolean))].sort();
+  $("fdGenres").replaceChildren(...genres.map((g) => new Option(g, g)));
+  $("fdGenre").value = ""; $("fdStatus").textContent = `${songs.length} songs here.`;
+  $("fdSave").onclick = async () => {
+    const rule = { folder: folder === "Main folder" ? "" : folder, lang: $("fdLang").value, genre: $("fdGenre").value.trim() };
+    if (!rule.folder) { $("fdStatus").textContent = "The main folder holds everything; choose a folder inside it."; return; }
+    try {
+      if (source === desktop) await postJson("api/folders/rule", rule);
+      else if (first) await source.change(first, { folderRule: rule });
+      $("folderDialog").close(); toast(source === drive ? "Saved. Your PC applies it when it next reads the request box." : "Saved for this folder");
+      if (source === desktop) await reload();
+    } catch (e) { $("fdStatus").textContent = "Could not save: " + e.message; }
+  };
+  $("folderDialog").showModal();
+}
 
 // ---------- playlists ----------
 async function saveLists(list) {
@@ -929,7 +955,9 @@ $("cvFile").onchange = () => { const f = $("cvFile").files[0]; $("cvFile").value
 $("sdCover").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) openCover(s); };
 { // hold the big cover to change it
   let t = 0, at = null;
-  $("npCover").addEventListener("pointerdown", (e) => { at = [e.clientX, e.clientY]; if (panel.open && state.current) t = setTimeout(() => { navigator.vibrate?.(15); openCover(state.byId.get(state.current)); }, LONG_PRESS_MS + 150); });
+  $("npCover").addEventListener("pointerdown", (e) => { at = [e.clientX, e.clientY]; if (panel.open && state.current) t = setTimeout(() => {
+    if (swipe && (swipe.mode || swipe.drag)) return;           // the finger is swiping songs, not holding the cover
+    navigator.vibrate?.(15); openCover(state.byId.get(state.current)); }, LONG_PRESS_MS + 150); });
   $("npCover").addEventListener("pointermove", (e) => { if (at && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > SWIPE_START) clearTimeout(t); });
   for (const ev of ["pointerup", "pointerleave", "pointercancel"]) $("npCover").addEventListener(ev, () => clearTimeout(t));
 }
@@ -1964,6 +1992,12 @@ $("sdStation").onclick = () => { const s = state.byId.get(state.menuFor); $("son
 $("sdKind").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) setKind(s, kindNow(s) === "long" ? "song" : "long"); };
 $("sdStationNew").onclick = () => { const s = state.byId.get(state.menuFor); $("songDialog").close(); if (s) newSongsLike(s); };
 $("quStationStop").onclick = () => stopStation();
+$("npStation").innerHTML = svg("radio");
+$("npStation").onclick = () => {
+  const s = state.byId.get(state.current); if (!s) return;
+  if (station.seed === s.id) { state.playlistId = STATION_ID; refresh(false); if (narrow()) setPanel(false); return; }   // already on: show its list
+  startStation(s); if (narrow()) setPanel(false);
+};
 $("inArtist").onclick = () => { $("infoDialog").close(); searchArtist(find.info.artist); };
 $("inCopy").onclick = async () => {
   const link = find.info.link || find.info.url;
@@ -2056,7 +2090,7 @@ $("groupTabs").replaceChildren(...[["", "Songs"], ...Object.entries(GROUPS)].map
 $("groupBy").onchange = () => {
   const order = ["", ...Object.keys(GROUPS)], dir = Math.sign(order.indexOf($("groupBy").value) - order.indexOf(state.groupBy));
   state.groupBy = $("groupBy").value; state.group = null; state.artist = ""; state.playlistId = ""; scroller.scrollTop = 0; refresh(false);
-  if (dir) slideRows(dir);                                  // the new view comes from the side its tab is on
+  if (dir && !pagerSwitch) slideRows(dir);                  // the new view comes from the side its tab is on (a swipe moves it itself)
 };
 $("sort").addEventListener("change", () => slideRows(0)); $("langFilter").addEventListener("change", () => slideRows(0));
 $("sort").onchange = () => { state.sort = $("sort").value; settings.set("sort", state.sort); scroller.scrollTop = 0; refresh(false); };
@@ -2217,7 +2251,7 @@ function settle(els, transform, opacity, ms, done) {
 }
 const clear = (els) => { for (const el of els) { el.style.transition = el.style.transform = el.style.opacity = el.style.willChange = ""; } };
 const tabCan = (dir) => { const tabs = [...$("groupTabs").children], at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); return !!tabs[at + dir]; };
-let panelInstant = false;
+let panelInstant = false, pagerSwitch = false;
 document.addEventListener("touchstart", (e) => {
   const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
   swipe = { n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
@@ -2235,9 +2269,21 @@ document.addEventListener("touchstart", (e) => {
   }, LONG_PRESS_MS);
 }, { passive: true });
 /** Start following the finger: which elements move, along which axis, and what a commit does. */
-function startDrag(kind) {
+function startDrag(kind, dx0 = 0) {
   const W = innerWidth, H = innerHeight, list = [rowsBox, $("banner")];
   const d = { kind, els: [], size: W, axis: "x", canNeg: true, canPos: true };
+  if (kind === "tabs" && tabCan(dx0 < 0 ? 1 : -1)) {               // like turning a page: the next tab slides in beside the one leaving
+    const dir = dx0 < 0 ? 1 : -1, box = scroller.getBoundingClientRect(), page = scroller.cloneNode(true), was = scroller.scrollTop;
+    for (const el of page.querySelectorAll("[id]")) el.removeAttribute("id");
+    page.removeAttribute("id"); page.className = "pagerPage"; page.setAttribute("aria-hidden", "true");
+    Object.assign(page.style, { position: "fixed", left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px", overflow: "hidden", zIndex: 5, pointerEvents: "none" });
+    document.body.append(page); page.scrollTop = scroller.scrollTop;
+    pagerSwitch = true; stepTab(dir); pagerSwitch = false;       // the real list now shows the next tab, waiting beside the screen
+    Object.assign(d, { kind: "pager", dir, page, was, els: [page, scroller], canNeg: dir > 0, canPos: dir < 0 });
+    place2([scroller], `translateX(${dir * W}px)`);
+    for (const el of d.els) el.style.willChange = "transform";
+    return d;
+  }
   if (kind === "tabs") Object.assign(d, { els: [rowsBox], canNeg: tabCan(1), canPos: tabCan(-1) });
   else if (kind === "back") Object.assign(d, { els: list, canNeg: false });
   else if (kind === "pullBack") Object.assign(d, { els: list, axis: "y", size: H * 0.5, canNeg: false });
@@ -2253,6 +2299,10 @@ function startDrag(kind) {
 function moveDrag(d, dx, dy) {
   const raw = d.axis === "x" ? dx : dy, off = followFinger(raw, d.canNeg, d.canPos);
   d.off = raw;
+  if (d.kind === "pager") {                                          // both pages move together, the gap between them closed
+    const x = d.dir > 0 ? Math.min(0, raw) : Math.max(0, raw);
+    place2([d.page], `translateX(${x}px)`); place2([scroller], `translateX(${x + d.dir * d.size}px)`); d.off = x; return;
+  }
   if (d.kind === "panelUp") { place2(d.els, `translateY(${Math.max(0, d.base + off)}px)`); return; }
   const fade = Math.max(0.35, 1 - Math.abs(off) / (d.size * 1.4));
   place2(d.els, d.axis === "x" ? `translateX(${off}px)` : `translateY(${off}px)`, d.kind === "panelDown" ? undefined : fade);
@@ -2264,6 +2314,16 @@ function endDrag(d) {
   if (d.kind === "panelUp") {
     if (dir < 0) settle(d.els, "translateY(0)", undefined, ms(d.base + off), () => clear(d.els));
     else settle(d.els, `translateY(${d.base}px)`, undefined, ms(-off), () => { clear(d.els); panelInstant = true; setPanel(false); panelInstant = false; });
+    return;
+  }
+  if (d.kind === "pager") {
+    const go = decide(off, sp, d.size, d.dir > 0, d.dir < 0) !== 0, W = d.size;
+    const t = settleMs(go ? W - Math.abs(off) : off, W);
+    settle([d.page], `translateX(${go ? -d.dir * W : 0}px)`, undefined, t);
+    settle([scroller], `translateX(${go ? 0 : d.dir * W}px)`, undefined, t, () => {
+      d.page.remove(); clear([scroller]);
+      if (!go) { pagerSwitch = true; stepTab(-d.dir); pagerSwitch = false; scroller.scrollTop = d.was; }      // back where it was
+    });
     return;
   }
   if (!dir) { back(); return; }
@@ -2301,7 +2361,7 @@ document.addEventListener("touchmove", (e) => {
     if (swipe.zone === "player" && state.current) kind = swipe.mode === "x" ? "song" : panel.open ? (dy > 0 ? "panelDown" : "") : dy < 0 ? (narrow() ? "panelUp" : "panelOpen") : "";
     else if (swipe.zone === "list" && !state.selecting) kind = swipe.mode === "x" ? (swipe.inside ? "back" : "tabs") : swipe.inside && swipe.listTop && dy > 0 ? "pullBack" : "";
     if (kind === "panelOpen") { swipe.done = true; setPanel(true); return; }
-    if (kind) swipe.drag = startDrag(kind);
+    if (kind) swipe.drag = startDrag(kind, dx);
   }
   if (swipe.drag) moveDrag(swipe.drag, dx, dy);
   else if (swipe.zone === "dialog" && swipe.dlg && swipe.mode === "y" && dy > 0) {
@@ -2731,8 +2791,23 @@ $("arShow").onclick = () => { $("artistDialog").close(); showArtist(artistView.n
 // ---------- volume (computers; phones use their own buttons) ----------
 const TARGET_LUFS = -14;                 // songs louder than this are turned down to it (quieter ones play at full volume)
 let userVolume = 1, levelOn = true;
-function levelOf(song) { return levelOn && song && typeof song.lufs === "number" ? Math.min(1, Math.pow(10, (TARGET_LUFS - song.lufs) / 20)) : 1; }
-function applyVolume() { player.volume = Math.max(0, Math.min(1, userVolume * levelOf(state.byId.get(state.current)))); }
+const levelFrom = (lufs) => Math.min(1, Math.pow(10, (TARGET_LUFS - lufs) / 20));
+/** The usual level of this library: a song not measured yet plays like a typical measured one, not louder than all of them. */
+function typicalLevel() {
+  const known = state.all.filter((s) => typeof s.lufs === "number").map((s) => levelFrom(s.lufs)).sort((a, b) => a - b);
+  return known.length >= TYPICAL_MIN ? known[Math.floor(known.length / 2)] : UNMEASURED_LEVEL;
+}
+const TYPICAL_MIN = 5, UNMEASURED_LEVEL = 0.6;              // 0.6 ≈ −4.4 dB, what most current songs get
+function levelOf(song) {
+  if (!levelOn || !song) return 1;
+  return typeof song.lufs === "number" ? levelFrom(song.lufs) : typicalLevel();
+}
+/** The only place the player's volume is set. Never above the volume the user chose. */
+function applyVolume() {
+  const want = Math.max(0, Math.min(1, userVolume * levelOf(state.byId.get(state.current))));
+  if (Math.abs(player.volume - want) > 0.001) player.volume = want;
+}
+for (const ev of ["loadedmetadata", "playing", "ratechange"]) player.addEventListener(ev, applyVolume);   // a new file or a browser reset: set it again
 function setVolume(v, quiet) {
   userVolume = Math.max(0, Math.min(1, v)); if (userVolume > 0) player.muted = false;
   applyVolume(); settings.set("volume", userVolume); showVolume(); if (!quiet) toast(`Volume ${Math.round(userVolume * 100)}%`);
@@ -3442,7 +3517,7 @@ function noteResume() {
 $("resumeOver").onclick = () => { player.currentTime = 0; $("resumeBar").classList.add("hide"); };
 function applySpeed() {
   const k = kindNow(state.byId.get(state.current) || {}), v = clampSpeed(play.speeds[k] || 1);
-  player.playbackRate = v; player.preservesPitch = true;
+  if (player.playbackRate !== v) { player.preservesPitch = true; player.playbackRate = v; }   // untouched at normal speed
   $("speedBtn").textContent = speedLabel(v); $("speedBtn").classList.toggle("on", v !== 1);
 }
 function renderSpeed() {
@@ -3486,7 +3561,7 @@ $("longMin").onchange = () => {
   play.longS = m * 60; $("longMin").value = m; settings.set("longS", play.longS); refresh(false);
 };
 async function loadPlaying() {
-  tap.mode = await settings.get("tapMode", "delay"); play.resume = await settings.get("resumeMode", "long"); play.longS = await settings.get("longS", RESUME_MIN_S);
+  tap.mode = tapMode(await settings.get("tapMode", "ask")); play.resume = await settings.get("resumeMode", "long"); play.longS = await settings.get("longS", RESUME_MIN_S);
   setStepIcons();
   play.speeds = { ...play.speeds, ...await settings.get("speeds", {}) }; play.kinds = await settings.get("kinds", {}); resumeStore = await settings.get("resume", {});
 }
