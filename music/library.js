@@ -50,6 +50,8 @@ export function groupKey(song, by) {
 /** Folders of a song list: [{key, count, sample (first song)}], biggest first (years: newest first). */
 /** Sorts that put names in A–Z order; with one of them folders are A–Z too and the letter rail shows. */
 export const ALPHA_SORTS = { title: "title", artist: "artist", album: "album" };
+/** Folder views kept in A–Z order (unless sorted by plays); languages stay biggest first, years newest first. */
+export const FOLDERS_AZ = ["artist", "album", "genre", "folder", "labels"];
 /** Fewest items for the letter rail to be worth showing. */
 export const LETTERS_FROM = 30;
 /**

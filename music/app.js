@@ -14,6 +14,8 @@ import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
 import { TAP_GUARD_MS, tapCounts, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
 import * as People from "./people.js";
+import * as Tel from "./telemetry.js";
+import { FOLDERS_AZ } from "./library.js";
 import { stationFrom, ALPHA_SORTS, LETTERS_FROM, letterIndex, LIST_ICONS, cleanIcon } from "./library.js";
 import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFORE } from "./library.js";
 import { LANGUAGE_CHARTS } from "./find.js";
@@ -54,6 +56,8 @@ const ICON = {
   tools: "M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z",
   lyrics: "M4 5h12v2H4zm0 4h12v2H4zm0 4h8v2H4zm14-4v6.2A3 3 0 1019 18V11h3V9z",
   queue: "M3 5h14v2H3zm0 4h14v2H3zm0 4h9v2H3zm12 0l6 3.5-6 3.5z",
+  playNext: "M4 3h16v2.5H4zm3 5.5v12.5l10-6.25z",
+  listAdd: "M14 10H3v2h11zm0-4H3v2h11zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2zM3 16h7v-2H3z",
   search: "M10 3a7 7 0 015.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z",
   grid: "M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z",
   rows: "M4 5h16v2.5H4zm0 5.7h16v2.5H4zm0 5.8h16V19H4z",
@@ -448,7 +452,7 @@ function refresh(recount = true) {
                                   artist: state.artist, playlist: pl ? pl.ids : null, group: inFolder ? { by: state.groupBy, key: state.group } : null });
   // Songs and Long are tabs. A search in Songs looks through everything, so a lecture is found by typing its name.
   if (!pl) state.shown = state.shown.filter((s) => (state.kind === "long" ? kindNow(s) !== "song" : !!state.query || kindNow(s) === "song"));
-  state.groups = showingFolders() ? groupsOf(state.shown, state.groupBy, !!ALPHA_SORTS[state.sort]) : [];
+  state.groups = showingFolders() ? groupsOf(state.shown, state.groupBy, folderAlpha()) : [];
   setHeight();
   // a search that the language, favourites, artist, playlist or a "played" sort narrows: say so, with one tap to widen it
   const narrowing = state.language || state.favOnly || state.artist || pl || state.sort === "plays" || state.sort === "played";
@@ -662,6 +666,58 @@ rowsBox.addEventListener("click", (e) => {
   else if (act === "artist") openArtist(song.artist);
   else tapPlay(song.id);
 });
+// ---------- usage notes for the PC (telemetry) ----------
+let tel = Tel.fresh(), deviceId = "", telFileId = "";
+document.addEventListener("click", (e) => { const b = e.target.closest?.("button[id], [role=tab][data-by]"); if (b) Tel.count(tel, b.id ? "btn:" + b.id : "tab:" + (b.dataset.by || "songs")); }, true);
+addEventListener("error", (e) => Tel.error(tel, e.message || String(e.error || "error")));
+addEventListener("unhandledrejection", (e) => Tel.error(tel, "promise: " + (e.reason?.message || String(e.reason || ""))));
+async function sendUsage() {
+  await settings.set("telemetry", tel);
+  if (source === local || !$("telOn").checked || !deviceId) return;
+  const names = new Map(state.all.map((s) => [habitKey(s), s]));
+  const sum = listeningSummary(habits, (k) => names.get(k) || { artist: k.split("|")[0], title: k.split("|")[1] }, 10);
+  const nice = (k) => { const s = names.get(k); return s ? `${s.title} · ${s.artist}` : k.replace("|", " · "); };
+  const summary = { seconds: sum.seconds, songs: sum.songs.map(([k, sec]) => [nice(k), sec]), artists: sum.artists, skipped: sum.skipped.map(([k, sk, st]) => [nice(k), sk, st]) };
+  const look = document.documentElement.dataset.size || (carLike() ? "car" : touchy() ? "touch" : "mouse");
+  const r = Tel.report({ id: deviceId, name: deviceName, person: people.me?.name, source: source.name || (source === desktop ? "pc" : "drive"),
+                         screen: `${innerWidth}x${innerHeight}`, look, ua: navigator.userAgent }, tel, summary);
+  try {
+    if (source === desktop) await fetch("api/telemetry", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r), keepalive: true });
+    else if (tokenValid(driveToken)) {
+      const d = await api(); if (!drive.playerId) return;
+      const dir = await d.folder(drive.playerId, "telemetry");
+      telFileId = await d.put(dir, deviceId + ".json", JSON.stringify(r), "application/json", telFileId || "");
+      await settings.set("telemetryFile", telFileId);
+    }
+  } catch (e) { /* next time */ }
+}
+setInterval(sendUsage, Tel.SEND_MINUTES * 60000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) sendUsage(); });
+$("telOn").onchange = () => { settings.set("telemetryOn", $("telOn").checked); if ($("telOn").checked) sendUsage(); };
+async function loadUsage() {
+  let list; try { list = await (await fetch("api/tools/telemetry", { cache: "no-store" })).json(); } catch (e) { $("tStatus").textContent = e.message; return; }
+  tools.usage = list.devices || []; renderTools();
+}
+function renderUsage() {
+  const box = $("tList"), hm = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`);
+  const when = (t) => new Date(t).toLocaleString();
+  box.replaceChildren(...(tools.usage || []).map((r) => {
+    const card = document.createElement("div"); card.className = "usageCard";
+    const h = document.createElement("h3"); h.textContent = `${r.name}${r.person ? " · " + r.person : ""}`;
+    const c = r.counts || {}, line = (t) => { const p = document.createElement("p"); p.className = "dim"; p.textContent = t; return p; };
+    const peak = (r.hours || []).reduce((best, v, i, a) => (v > a[best] ? i : best), 0);
+    const parts = [h, line(`${r.source} · ${r.look} · ${r.screen} · last sent ${when(r.sent)} · notes since ${when(r.since)}`),
+      line(`Listened ${hm(r.listening?.seconds || 0)} · started ${c["play:start"] || 0}, finished ${c["play:complete"] || 0}, skipped ${c["play:skip"] || 0}` + ((r.hours || []).some((v) => v) ? ` · most around ${peak}:00` : ""))];
+    const list = (title, rows) => { if (!rows.length) return; const b = document.createElement("b"); b.textContent = title; const ol = document.createElement("ol"); ol.className = "habitList";
+      for (const t of rows) { const li = document.createElement("li"); li.textContent = t; ol.append(li); } parts.push(b, ol); };
+    list("Most played", (r.listening?.songs || []).slice(0, 5).map(([n, s]) => `${n} (${hm(s)})`));
+    list("Skipped often", (r.listening?.skipped || []).slice(0, 5).map(([n, sk, st]) => `${n} (${sk} of ${st})`));
+    list("Used most", Object.entries(c).filter(([k]) => !k.startsWith("play:")).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k.replace(/^btn:/, "").replace(/^swipe:/, "swipe ").replace(/^tab:/, "tab ")} ×${n}`));
+    list("Errors", (r.errors || []).slice(-5).reverse().map((e) => `${e.m} (×${e.n}, last ${when(e.last)})`));
+    card.append(...parts); return card;
+  }));
+  if (!(tools.usage || []).length) box.textContent = "No device has sent anything yet.";
+}
 // ---------- people: who is listening (profiles), my hearts, hidden songs, asking to delete ----------
 const people = { list: [], policy: People.DEFAULT_POLICY, admin: false, me: null, fav: new Set(), hidden: new Set(), mine: null,
                  nameOf(id) { return this.list.find((p) => p.id === id)?.name || ""; } };
@@ -824,13 +880,13 @@ function renderMarked() {
   if (!d.trash.length) $("tTrash").textContent = "Empty.";
 }
 // ---------- tiles: ⋮ lays four large actions over the picture ----------
-const TILE_ACTS = [["tNext", "Play next", "next"], ["tQueue", "Add to queue", "queue"], ["tAdd", "Add to playlist", "plus"], ["tMenu", "More", "more"]];
+const TILE_ACTS = [["tNext", "Play next", "playNext"], ["tQueue", "Add to queue", "queue"], ["tAdd", "Add to playlist", "listAdd"], ["tMenu", "More", "more"]];
 function closeTileActions() { document.querySelector(".tileActs")?.remove(); }
 function tileActions(row, song) {
   const open = row.querySelector(".tileActs"); closeTileActions(); if (open) return;
   const box = document.createElement("div"); box.className = "tileActs";
   for (const [act, label, icon] of TILE_ACTS) {
-    const b = document.createElement("button"); b.className = "icon"; b.dataset.act = act; b.innerHTML = svg(icon) + `<small>${label}</small>`; b.setAttribute("aria-label", `${label}: ${song.title}`);
+    const b = document.createElement("button"); b.className = "icon"; b.dataset.act = act; b.innerHTML = svg(icon); b.title = label; b.setAttribute("aria-label", `${label}: ${song.title}`);
     box.append(b);
   }
   row.append(box);
@@ -840,12 +896,14 @@ scroller.addEventListener("scroll", closeTileActions, { passive: true });
 // ---------- the letter rail: only the letters that occur, when the list is in A–Z order ----------
 const lettersBox = $("letters"), letterBubble = $("letterBubble");
 let letterMap = [];
+const folderAlpha = () => !!ALPHA_SORTS[state.sort] || (FOLDERS_AZ.includes(state.groupBy) && state.sort !== "plays");
 function updateLetters() {
   const folders = showingFolders(), field = ALPHA_SORTS[state.sort];
-  const names = !field ? [] : folders ? (state.groupBy === "year" || state.groupBy === "labels" ? [] : state.groups.map((g) => g.key)) : state.shown.map((s) => s[field]);
+  const names = folders ? (folderAlpha() && state.groupBy !== "year" ? state.groups.map((g) => g.key) : []) : field ? state.shown.map((s) => s[field]) : [];
   letterMap = names.length >= LETTERS_FROM ? letterIndex(names) : [];
   const show = letterMap.length > 2 && !document.body.classList.contains("np");
   lettersBox.classList.toggle("hide", !show); document.body.classList.toggle("hasLetters", show);
+  updateFast();
   if (!show) return;
   const r = scroller.getBoundingClientRect();
   lettersBox.style.top = r.top + 6 + "px"; lettersBox.style.height = Math.max(0, r.height - 12) + "px"; lettersBox.style.left = r.right - lettersBox.offsetWidth - 2 + "px";
@@ -867,6 +925,47 @@ lettersBox.addEventListener("pointerdown", (e) => { e.preventDefault(); lettersB
 lettersBox.addEventListener("pointermove", (e) => { if (lettersBox.dataset.drag) letterAt(e.clientY); });
 for (const ev of ["pointerup", "pointercancel"]) lettersBox.addEventListener(ev, () => { delete lettersBox.dataset.drag; letterBubble.classList.add("hide"); acted(); });
 addEventListener("resize", () => requestAnimationFrame(updateLetters));
+// ---------- the scroll handle: always there on long lists (where the letter rail is not), with a wide area to grab ----------
+const fastBox = $("fastScroll"), fastThumb = fastBox.firstElementChild;
+const FAST_FROM = 2.5;                           // shown when the list is this many screens long
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function fastLabel() {
+  const g = grid(), i = Math.min(Math.floor(scroller.scrollTop / g.h) * g.cols, (showingFolders() ? state.groups.length : state.shown.length) - 1);
+  if (i < 0) return "";
+  if (showingFolders()) { const k = state.groups[i]?.key || ""; return state.groupBy === "year" ? k : ([...k.trim()][0] || "").toUpperCase(); }
+  const s = state.shown[i]; if (!s) return "";
+  const field = ALPHA_SORTS[state.sort];
+  if (field) return ([...String(s[field] || "").trim()][0] || "#").toUpperCase();
+  const when = (t) => { const d = new Date(t); return t ? `${MONTHS[d.getMonth()]} ${d.getFullYear()}` : ""; };
+  if (state.sort === "added") return when(s.added);
+  if (state.sort === "played") return when(s.lastPlayed);
+  if (state.sort === "year") return s.year || "";
+  if (state.sort === "plays") return `${s.plays || 0}×`;
+  if (state.sort === "views") return s.views ? views(s.views) : "";
+  return `${i + 1}`;
+}
+function updateFast() {
+  const long = scroller.scrollHeight > scroller.clientHeight * FAST_FROM;
+  const show = long && lettersBox.classList.contains("hide") && !document.body.classList.contains("np");
+  fastBox.classList.toggle("hide", !show); document.body.classList.toggle("hasFast", show);
+  if (!show) return;
+  const r = scroller.getBoundingClientRect();
+  Object.assign(fastBox.style, { top: r.top + 4 + "px", height: Math.max(0, r.height - 8) + "px", left: r.right - fastBox.offsetWidth + "px" });
+  const room = fastBox.clientHeight - fastThumb.offsetHeight, max = scroller.scrollHeight - scroller.clientHeight;
+  fastThumb.style.transform = `translateY(${max > 0 ? Math.round((scroller.scrollTop / max) * room) : 0}px)`;
+}
+let fastRaf = 0;
+scroller.addEventListener("scroll", () => { if (!fastRaf) fastRaf = requestAnimationFrame(() => { fastRaf = 0; updateFast(); }); }, { passive: true });
+function fastTo(y) {
+  const r = fastBox.getBoundingClientRect(), share = Math.max(0, Math.min(1, (y - r.top - fastThumb.offsetHeight / 2) / (r.height - fastThumb.offsetHeight)));
+  scroller.scrollTop = share * (scroller.scrollHeight - scroller.clientHeight); draw(); updateFast();
+  const label = fastLabel();
+  letterBubble.classList.toggle("hide", !label); letterBubble.textContent = label; letterBubble.classList.toggle("wide", label.length > 2);
+  letterBubble.style.top = Math.max(r.top, Math.min(r.bottom - 64, y - 32)) + "px"; letterBubble.style.left = r.left - letterBubble.offsetWidth - 12 + "px";
+}
+fastBox.addEventListener("pointerdown", (e) => { e.preventDefault(); fastBox.setPointerCapture(e.pointerId); fastBox.dataset.drag = "1"; fastTo(e.clientY); });
+fastBox.addEventListener("pointermove", (e) => { if (fastBox.dataset.drag) fastTo(e.clientY); });
+for (const ev of ["pointerup", "pointercancel"]) fastBox.addEventListener(ev, () => { delete fastBox.dataset.drag; letterBubble.classList.add("hide"); acted(); });
 // ---------- a touch screen that calls itself a mouse (some car browsers): the first real touch switches to touch sizes ----------
 try { if (localStorage.getItem("touchSeen")) document.documentElement.dataset.touch = "1"; } catch (e) { /* private mode */ }
 document.addEventListener("touchstart", () => {
@@ -1418,14 +1517,16 @@ let habits = {};
 const listen = { key: "", seconds: 0, at: 0 };
 const habitKey = (song) => (song ? fold(song.artist) + "|" + fold(song.title) : "");
 function openListen(song) {
-  listen.key = habitKey(song); listen.seconds = 0; listen.at = player.currentTime || 0;
+  listen.key = habitKey(song); listen.seconds = 0; listen.at = player.currentTime || 0; Tel.count(tel, "play:start");
   habits = listenEvent(habits, listen.key, "start");
 }
 /** The playing song ends or is left: note how it went. */
 function closeListen(ended) {
   if (!listen.key) return;
   const share = player.duration > 0 ? (player.currentTime || 0) / player.duration : 1;
-  habits = listenEvent(habits, listen.key, ended || share > 0.9 ? "complete" : share < SKIP_BEFORE ? "skip" : "time", listen.seconds);
+  const how = ended || share > 0.9 ? "complete" : share < SKIP_BEFORE ? "skip" : "time";
+  habits = listenEvent(habits, listen.key, how, listen.seconds);
+  Tel.count(tel, "play:" + how); Tel.listened(tel, listen.seconds);
   listen.key = ""; settings.set("listening", habits);
 }
 function renderHabits() {
@@ -2508,7 +2609,7 @@ $("npSwap").onclick = () => setPanel(true, panel.side === "left" ? "right" : "le
 // Sliders, the wave, text fields and strips that scroll sideways keep their own touch.
 // Touch events, not pointer events: the browser cancels pointers when it thinks a pinch began, but keeps sending touches.
 const SWIPE_PX = 70, SWIPE_START = 12, CLOSE_PX = 110, LONG_PRESS_MS = 550;
-const OWN_TOUCH = "#letters, #wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
+const OWN_TOUCH = "#fastScroll, #letters, #wave, input, textarea, select, .gtabs, .filters, #selBar, .chips, .tabs, #lyricsPanel";
 let swipe = null;
 function stepTab(dir) {
   const tabs = [...$("groupTabs").children].filter((b) => !b.classList.contains("hide")), at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"), to = tabs[at + dir];
@@ -2555,21 +2656,27 @@ function pullToClose(e, dlg) {
 // Elements moved by a drag go back to their own styles afterwards.
 function place2(els, transform, opacity) { for (const el of els) { el.style.transition = "none"; el.style.transform = transform; el.style.opacity = opacity === undefined ? "" : String(opacity); } }
 /** Move elements to a transform with the spring, then run done (instantly with Movement off). */
+// Settling animations still running. A new swipe finishes them first: otherwise the old one's ending would move the new swipe's
+// list, or step the tab back (swiping fast then flipped between two tabs).
+let settling = [];
 function settle(els, transform, opacity, ms, done) {
   if (calm()) { place2(els, "", undefined); done?.(); return; }
   for (const el of els) { el.style.transition = `transform ${ms}ms ${SPRING}, opacity ${ms}ms`; el.style.transform = transform; el.style.opacity = opacity === undefined ? "" : String(opacity); }
-  setTimeout(() => { if (done) done(); }, ms);
+  const job = { done: () => { settling = settling.filter((j) => j !== job); clearTimeout(job.timer); done?.(); } };
+  job.timer = setTimeout(job.done, ms); settling.push(job);
 }
+function finishSettling() { for (const job of [...settling]) job.done(); }
 const clear = (els) => { for (const el of els) { el.style.transition = el.style.transform = el.style.opacity = el.style.willChange = ""; } };
 const tabCan = (dir) => { const tabs = [...$("groupTabs").children].filter((b) => !b.classList.contains("hide")), at = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); return !!tabs[at + dir]; };
 let panelInstant = false, pagerSwitch = false;
 document.addEventListener("touchstart", (e) => {
+  if (swipe && e.touches.length > 1 && swipe.n === 1 && swipe.drag) return;   // a palm or second finger: the running swipe goes on
   if (swipe?.drag && !swipe.drag.ended) {                          // another finger landed while dragging: that drag ends here
     if (e.touches.length > 1) return;
     endDrag(swipe.drag);
   }
   const t = e.target, own = !!t.closest?.(OWN_TOUCH), dlg = t.closest?.("dialog[open]");
-  swipe = { n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
+  swipe = { id: e.touches[0].identifier, n: e.touches.length, x: [...e.touches].map((p) => p.clientX), y: e.touches[0].clientY, done: own && e.touches.length === 1, mode: "",
             zone: dlg ? "dialog" : t.closest?.("#player") ? "player" : t.closest?.("#scroller, #banner") ? "list" : "",
             dlg: dlg && pullToClose(e, dlg) ? dlg : null, far: dlg ? pullToClose(e, dlg) || 1 : 1,
             inside: !$("banner").classList.contains("hide"), listTop: scroller.scrollTop <= 0 && Date.now() - lastScroll > PULL_REST_MS,
@@ -2585,7 +2692,7 @@ document.addEventListener("touchstart", (e) => {
 }, { passive: true });
 /** Start following the finger: which elements move, along which axis, and what a commit does. */
 function startDrag(kind, dx0 = 0) {
-  const d = startDragNow(kind, dx0);
+  const d = startDragNow(kind, dx0); Tel.count(tel, "swipe:" + d.kind);
   d.track = swipe?.track; d.box = swipe?.box; d.moved = Date.now();
   // a drag must always end: if its finger's end never arrives (a second finger, the system's back gesture, the browser taking over),
   // it is ended from here, so no half-moved list or leftover copy of the list stays on the screen
@@ -2600,6 +2707,7 @@ function cleanupPager() {
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (swipe?.drag) endDrag(swipe.drag); swipe = null; cleanupPager(); } });
 function startDragNow(kind, dx0) {
+  finishSettling();
   const W = innerWidth, H = innerHeight, list = [rowsBox, $("banner")];
   const d = { kind, els: [], size: W, axis: "x", canNeg: true, canPos: true };
   if (kind === "tabs") for (const el of document.querySelectorAll(".pagerPage")) el.remove();
@@ -2678,11 +2786,12 @@ function endDrag(d) {
 }
 document.addEventListener("touchmove", (e) => {
   if (!swipe) return;
-  const dx = e.touches[0].clientX - swipe.x[0], dy = e.touches[0].clientY - swipe.y;
-  swipe.track.add(e.touches[0].clientX, e.touches[0].clientY, e.timeStamp);
+  const f = [...e.touches].find((t) => t.identifier === swipe.id) || e.touches[0];       // follow the finger that started it
+  const dx = f.clientX - swipe.x[0], dy = f.clientY - swipe.y;
+  swipe.track.add(f.clientX, f.clientY, e.timeStamp);
   if (Math.abs(dx) > SWIPE_START || Math.abs(dy) > SWIPE_START) clearTimeout(swipe.press);
   if (swipe.range) { rangeTo(e.touches[0].clientX, e.touches[0].clientY); return; }   // after a long press the finger draws a range
-  if (swipe.done || e.touches.length !== swipe.n) return;
+  if (swipe.done || (swipe.n !== 1 && e.touches.length !== swipe.n)) return;
   if (swipe.n === 2) {
     const d = [...e.touches].map((t, i) => t.clientX - swipe.x[i]);
     if (d.every((v) => v > SWIPE_PX) || d.every((v) => v < -SWIPE_PX)) { swipe.done = true; setPanel(true, d[0] > 0 ? "right" : "left"); toast("Player on the " + panel.side); }
@@ -2702,8 +2811,9 @@ document.addEventListener("touchmove", (e) => {
     swipe.dy = dy; swipe.dlg.style.transition = "none"; swipe.dlg.style.transform = `translateY(${dy * 0.8}px)`; swipe.dlg.style.opacity = String(Math.max(0.4, 1 - dy / 500));
   }
 }, { passive: true });
-function touchDone() {
+function touchDone(e) {
   if (!swipe) return;
+  if (swipe.n === 1 && swipe.drag && e?.touches && [...e.touches].some((t) => t.identifier === swipe.id)) return;   // another finger lifted, not the swiping one
   if (swipe.mode || swipe.drag || swipe.range) acted();           // a finger that swiped is not tapping a song
   clearTimeout(swipe.press); stopEdge();
   if (swipe.drag) endDrag(swipe.drag);
@@ -3291,8 +3401,8 @@ $("lyricsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") se
 player.addEventListener("timeupdate", () => followLyrics(false));
 
 // ---------- library tools on the PC: import, duplicates, low quality ----------
-const TOOL_TABS = { marked: "tTabMarked", name: "tTabName", activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
-const TOOL_BOXES = { marked: "tMarkedBox", name: "tNameBox", activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
+const TOOL_TABS = { usage: "tTabUsage", marked: "tTabMarked", name: "tTabName", activity: "tTabActivity", import: "tTabImport", watch: "tTabWatch", follow: "tTabFollow", dup: "tTabDup", low: "tTabLow", check: "tTabCheck", covers: "tTabCovers", export: "tTabExport" };
+const TOOL_BOXES = { usage: "tUsageBox", marked: "tMarkedBox", name: "tNameBox", activity: "tActivityBox", import: "tImportBox", watch: "tWatchBox", follow: "tFollowBox", low: "tLowBox", check: "tCheckBox", covers: "tCoversBox", export: "tExportBox" };
 const CHECK_LABELS = { cover: "Cover", album: "Album", year: "Year", genre: "Genre", language: "Language", popularity: "Views", loudness: "Loudness", lyrics: "Lyrics" };
 const ACTION_LABEL = { upgrade: "Get a better copy", copy: "Copy in", skip: "Skip" };
 const tools = { tab: "import", places: null, job: null, timer: 0, scan: null, scanId: "", choice: new Map(), names: new Map(),
@@ -3310,6 +3420,7 @@ function toolsTab(tab) {
   if (tab === "activity") loadActivity();
   if (tab === "name") loadRec();
   if (tab === "marked") loadMarked();
+  if (tab === "usage") loadUsage();
   if (tab === "dup") loadDups();
   if (tab === "follow") loadFollows();
   if (tab === "watch") loadWatched();
@@ -3524,7 +3635,7 @@ function renderLow() {
 function renderTools() {
   $("tFilters").classList.add("hide"); $("tGo").classList.add("hide");
   if (!(tools.job && tools.job.state === "running")) $("tStatus").textContent = "";
-  const draw = { marked: renderMarked, name: renderNames, import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
+  const draw = { usage: renderUsage, marked: renderMarked, name: renderNames, import: renderImport, dup: renderDups, low: renderLow, follow: renderFollows, watch: renderWatched, check: renderCheck }[tools.tab];
   if (draw) draw(); else $("tList").replaceChildren();
 }
 function rowOf(title, sub, buttons = []) {
@@ -4012,7 +4123,7 @@ function renderSettings() {
   const isPc = source === desktop;
   const pcItself = source === desktop && people.admin;
   $("recBox").classList.toggle("hide", !pcItself); if (pcItself) loadRec();
-  renderYt(); renderHabits(); renderPlaying(); renderInstall(); renderPeopleSettings(); $("devName").value = deviceName;
+  renderYt(); renderHabits(); renderPlaying(); renderInstall(); renderPeopleSettings(); $("telLine").classList.toggle("hide", source === local); $("devName").value = deviceName;
   renderKept();
   $("setPc").classList.toggle("hide", !isPc);
   $("setModes").classList.toggle("hide", isPc);
@@ -4195,6 +4306,9 @@ async function start() {
   site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
+  tel = { ...Tel.fresh(), ...(await settings.get("telemetry", {})) }; if (!tel.since) tel.since = Date.now();
+  deviceId = await settings.get("deviceId", ""); if (!deviceId) { deviceId = People.newProfileId() + People.newProfileId().slice(0, 2); await settings.set("deviceId", deviceId); }
+  telFileId = await settings.get("telemetryFile", ""); $("telOn").checked = (await settings.get("telemetryOn", true)) !== false;
   deviceName = await settings.get("deviceName", "") || guessName();
   listUse = await settings.get("playlistUse", {}); coverPick = await settings.get("coverPick", {}); station.recent = await settings.get("stations", []);
   await loadPlaying();

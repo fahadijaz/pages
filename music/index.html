@@ -51,7 +51,8 @@
 </header>
 
 <div id="filterHint" class="hide" role="status"><span id="fhText"></span> <button id="fhAll" class="primary">Show all matches</button></div>
-<nav id="letters" class="hide" aria-label="Jump to a letter"></nav><div id="letterBubble" class="hide" aria-hidden="true"></div>
+<nav id="letters" class="hide" aria-label="Jump to a letter"></nav>
+<div id="fastScroll" class="hide" role="scrollbar" aria-controls="scroller" aria-orientation="vertical" aria-label="Scroll the list: drag"><span></span></div><div id="letterBubble" class="hide" aria-hidden="true"></div>
 <main id="scroller" tabindex="-1" aria-label="Songs (arrow keys move, Shift selects)">
   <div id="rows"></div>
   <div id="empty" class="hide">
@@ -297,6 +298,7 @@
     <label class="line">Name <input id="devName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Dad's phone, Car"></label>
     <p class="dim">Sent with the songs you ask for or upload, so the PC can show who added what.</p>
     <div class="bar wrap"><button id="installBtn" class="primary hide">Install as an app</button></div>
+    <label id="telLine" class="check hide"><input type="checkbox" id="telOn" checked> Send how the player is used here to the PC (counts, songs played, errors; no searches or sign-ins)</label>
     <div id="hiddenLine" class="hide"><div class="line">Hidden songs <b id="hiddenN"></b> <button id="hiddenShow">Show again…</button></div><div id="hiddenList" class="flist hide"></div></div>
     <p id="installInfo" class="dim"></p>
   </fieldset>
@@ -455,6 +457,7 @@
     <button id="tTabCheck" role="tab">Check songs</button>
     <button id="tTabName" role="tab">Name songs</button>
     <button id="tTabMarked" role="tab">Marked for deletion</button>
+    <button id="tTabUsage" role="tab">Usage</button>
     <button id="tTabCovers" role="tab">Covers</button>
     <button id="tTabExport" role="tab">Export</button>
     <button id="tTabActivity" role="tab">Activity</button>
@@ -477,6 +480,9 @@
       <button id="tFixLoud">Measure loudness</button><button id="tFixLyrics">Find lyrics</button>
       <label class="check"><input type="checkbox" id="tCheckAll"> Tick all shown</label>
     </div>
+  </div>
+  <div id="tUsageBox" class="hide">
+    <p class="dim">How the player is used on each device. Devices send this every few minutes (Settings → This device can turn it off). Kept in <code>_player/telemetry</code> in the music folder.</p>
   </div>
   <div id="tMarkedBox" class="hide">
     <p class="dim">Songs people asked to delete. <b>Delete</b> moves the file to <code>_player/trash</code> in the music folder; it is removed for good after <span id="tTrashDays"></span> days. <b>Keep</b> takes the mark off.</p>

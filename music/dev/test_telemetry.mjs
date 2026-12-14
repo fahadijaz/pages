@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import * as T from "../telemetry.js";
+
+let t = T.fresh();
+T.count(t, "tab:artist"); T.count(t, "tab:artist"); T.count(t, "x".repeat(100));
+assert.equal(t.counts["tab:artist"], 2); assert.ok(t.counts["x".repeat(T.MAX_NAME)]);
+for (let i = 0; i < T.MAX_COUNTERS + 5; i++) T.count(t, "c" + i);
+assert.equal(Object.keys(t.counts).length, T.MAX_COUNTERS);
+T.error(t, "boom", 1); T.error(t, "boom", 2);
+assert.deepEqual(t.errors, [{ m: "boom", n: 2, first: 1, last: 2 }]);
+for (let i = 0; i < 40; i++) T.error(t, "e" + i);
+assert.equal(t.errors.length, T.MAX_ERRORS);
+const at = new Date(2026, 11, 14, 21, 5).getTime();
+T.listened(t, 125.4, at); T.listened(t, -3, at);
+assert.equal(t.hours[21], 125); assert.equal(t.days["2026-12-14"], 125);
+for (let d = 1; d <= 70; d++) T.listened(t, 1, new Date(2026, 0, d).getTime());
+assert.equal(Object.keys(t.days).length, 60);
+const r = T.report({ id: "abcd1234", name: "Car", person: "Anna", source: "drive", screen: "1180x880", look: "large", ua: "x" }, t, { seconds: 9 }, 5);
+assert.equal(r.name, "Car"); assert.equal(r.listening.seconds, 9); assert.equal(r.sent, 5);
+assert.ok(T.goodId("abcd1234") && !T.goodId("../x") && !T.goodId("short"));
+console.log("telemetry: all checks passed");

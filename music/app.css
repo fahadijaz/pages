@@ -726,9 +726,10 @@ dialog { border-radius: var(--r-sheet); }
 #scroller, #scroller:focus, #scroller:focus-visible, main:focus-visible { outline: none !important; }
 
 /* =========================================== tiles: the picture, the name, and one quiet menu button */
-.row.tile [data-act="add"], .row.tile .fav[aria-pressed="false"] { display: none !important; }
-.row.tile .fav { left: auto; right: 10px; top: auto; bottom: calc(var(--tile-text) + 14px); width: 28px; min-width: 28px; height: 28px; min-height: 28px; background: rgba(0, 0, 0, .5); color: var(--fav); pointer-events: none; }
-.row.tile .fav svg { width: 16px; height: 16px; }
+.row.tile [data-act="add"] { display: none !important; }
+.row.tile .fav { left: auto; right: 10px; top: auto; bottom: calc(var(--tile-text) + 14px); width: 32px; min-width: 32px; height: 32px; min-height: 32px; background: rgba(0, 0, 0, .42); color: #fff; }
+.row.tile .fav[aria-pressed="true"] { color: var(--fav); }
+.row.tile .fav svg { width: 18px; height: 18px; }
 .row.tile [data-act="more"] { top: 10px; right: 10px; width: 32px; min-width: 32px; height: 32px; min-height: 32px; background: rgba(0, 0, 0, .42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .row.tile [data-act="more"] svg { width: 18px; height: 18px; }
 .row.tile .artist { text-decoration: none; border: 0; }
@@ -801,7 +802,7 @@ button.big { background: transparent; border: 0; border-bottom: 1px solid var(--
 /* =========================================== narrow lists keep the name readable: fewer buttons per row (the rest is under ⋮ and the swipes) */
 #scroller { container: list / inline-size; }
 @container list (max-width: 760px) { .row:not(.tile) [data-act="add"] { display: none; } }
-@container list (max-width: 460px) { .row:not(.tile) .fav[aria-pressed="false"] { display: none; } .row:not(.tile) .dur { display: none; } }
+@container list (max-width: 460px) { .row:not(.tile) .dur { display: none; } }
 .row.tile.playing .initials { opacity: 0; }
 dialog h2:focus, dialog h3:focus, dialog [tabindex="-1"]:focus { outline: none; }
 fieldset.look .bar.wrap:has(> .hide:only-child) { display: none; }
@@ -827,7 +828,7 @@ body.np #letters { display: none; }
   border-radius: var(--r-cover); background: rgba(10, 12, 16, .72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); animation: pop var(--t-fast, .18s) ease-out; }
 .tileActs button { position: static !important; width: auto !important; height: auto !important; min-width: 0 !important; min-height: 0 !important; display: flex !important; flex-direction: column;
   gap: 4px; align-items: center; justify-content: center; border-radius: 14px; background: rgba(255, 255, 255, .12) !important; color: #fff; }
-.tileActs button small { font-size: 11px; font-weight: 600; line-height: 1.1; text-align: center; }
+.tileActs button small { display: none; }
 .tileActs button svg { width: var(--icon) !important; height: var(--icon) !important; }
 @keyframes pop { from { opacity: 0; transform: scale(.94); } }
 
@@ -869,3 +870,24 @@ body.np #letters { display: none; }
 }
 html, body { overscroll-behavior-y: none; }               /* the browser's pull-to-refresh would take the big player's swipe down */
 #scroller, dialog, .flist { overscroll-behavior-y: contain; }
+
+/* the browser never takes a sideways swipe on the list or the player: the page moves them itself */
+#scroller, #banner, body.np #player { touch-action: pan-y; }
+
+/* =========================================== the scroll handle: a thin pill you can see, a wide strip you can grab */
+#fastScroll { position: fixed; z-index: 6; width: 28px; touch-action: none; cursor: grab; }
+#fastScroll span { position: absolute; right: 4px; top: 0; width: 6px; height: 56px; border-radius: 3px; background: color-mix(in srgb, var(--txt) 38%, transparent); transition: width .15s, background-color .15s; }
+#fastScroll[data-drag] span, #fastScroll:hover span { width: 10px; background: var(--accent); }
+@media (pointer: coarse) and (min-width: 1000px) { #fastScroll { width: 40px; } #fastScroll span { width: 8px; height: 72px; } }
+:root[data-size="large"] #fastScroll { width: 40px; }
+body.hasFast #rows { margin-right: 22px; }
+:root[data-size="large"] body.hasFast #rows { margin-right: 34px; }
+body.np #fastScroll { display: none; }
+#letterBubble.wide { width: auto; min-width: 64px; padding: 0 16px; border-radius: 32px; font-size: 20px; white-space: nowrap; }
+/* lists inside windows show a scroll bar */
+dialog, .flist, .qkList { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--txt) 35%, transparent) transparent; }
+dialog::-webkit-scrollbar, .flist::-webkit-scrollbar, .qkList::-webkit-scrollbar { width: 6px; }
+dialog::-webkit-scrollbar-thumb, .flist::-webkit-scrollbar-thumb, .qkList::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--txt) 35%, transparent); border-radius: 3px; }
+.usageCard { padding: 12px 14px; margin: 0 0 10px; border-radius: 16px; background: var(--raise); }
+.usageCard h3 { margin: 0 0 4px; }
+.usageCard b { display: block; margin-top: 8px; font-size: var(--fs-s); }
