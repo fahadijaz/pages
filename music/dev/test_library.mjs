@@ -139,3 +139,13 @@ console.log("library: all checks passed");
   assert.equal(listsFromFiles(stored, [])[0].icon, "🚗");
   console.log("library extras: all checks passed");
 }
+
+// "not known" folders stay at the top of A–Z lists
+{
+  const { groupsOf, letterIndex } = await import("../library.js");
+  const assert = (await import("node:assert")).strict;
+  const songs = [{ album: "Zed" }, { album: "" }, { album: "Abba Gold" }, { album: "" }];
+  assert.deepEqual(groupsOf(songs, "album", true).map((g) => g.key), ["No album", "Abba Gold", "Zed"]);
+  assert.deepEqual(letterIndex(["No album", "Abba Gold", "Zed"]).map((l) => l.letter), ["?", "A", "Z"]);
+  console.log("library not-known: all checks passed");
+}

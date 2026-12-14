@@ -31,6 +31,8 @@ export function byArtist(song, artist) {
 /** Ways to show the library as folders. */
 export const GROUPS = { artist: "Artists", album: "Albums", labels: "Labels", language: "Languages", genre: "Genres", folder: "Folders", year: "Years" };
 export const NO_LABEL = "No label";
+/** Folder names that mean "not known": kept at the top of A–Z lists, so they are never lost in the middle. */
+export const NOT_KNOWN = new Set(["Unknown artist", "No album", "Unknown", "No genre", "Unknown year", NO_LABEL, "Main folder"]);
 /** All folders a song is in: one for most groupings; one per label (or "No label") for labels. */
 export function groupKeys(song, by) {
   if (by === "labels") return song.labels && song.labels.length ? song.labels : [NO_LABEL];
@@ -61,7 +63,7 @@ export const LETTERS_FROM = 30;
 export function letterIndex(names) {
   const out = []; let last = "";
   names.forEach((n, i) => {
-    const c = fold(String(n || "")).trim().charAt(0).toUpperCase(), letter = c >= "A" && c <= "Z" ? c : c > "Z" ? c : "#";
+    const c = fold(String(n || "")).trim().charAt(0).toUpperCase(), letter = NOT_KNOWN.has(n) ? "?" : c >= "A" && c <= "Z" ? c : c > "Z" ? c : "#";
     if (letter !== last && !out.some((o) => o.letter === letter)) { out.push({ letter, index: i }); last = letter; }
   });
   return out;
@@ -77,9 +79,9 @@ export function groupsOf(list, by, alpha = false) {
     if (g) g.count++; else map.set(fold(k), { key: k, count: 1, sample: s });
   }
   const out = [...map.values()];
-  if (by === "labels") return out.sort((a, b) => (a.key === NO_LABEL) - (b.key === NO_LABEL) || fold(a.key).localeCompare(fold(b.key)));
+  if (by === "labels" && !alpha) return out.sort((a, b) => (a.key === NO_LABEL) - (b.key === NO_LABEL) || fold(a.key).localeCompare(fold(b.key)));
   if (by === "year") return out.sort((a, b) => b.key.localeCompare(a.key));
-  if (alpha) return out.sort((a, b) => fold(a.key).localeCompare(fold(b.key)));
+  if (alpha) return out.sort((a, b) => NOT_KNOWN.has(b.key) - NOT_KNOWN.has(a.key) || fold(a.key).localeCompare(fold(b.key)));
   return out.sort((a, b) => b.count - a.count || fold(a.key).localeCompare(fold(b.key)));
 }
 

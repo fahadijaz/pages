@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Hum</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e0f12">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="../music/app.css">
+<link rel="stylesheet" href="v2.css">
+<!-- The same player as ../music/, with a calmer look. Its sign-in, settings and songs are shared with that page. -->
+<script>window.PLAYER_HOME = "../music/";
+try { var t = localStorage.getItem("theme"), z = localStorage.getItem("size"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  if (z === "compact" || z === "large") document.documentElement.dataset.size = z; } catch (e) {}
+document.documentElement.dataset.ui = "v2";</script>
+</head>
+<body>
+<a class="skip" href="#scroller">Skip to the songs</a>
+<header>
+  <div class="bar v2Top">
+    <h1 id="v2Title">Library</h1>
+    <div class="v2Actions">
+      <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
+      <button id="add" class="primary" aria-label="Add songs"><span class="plus" aria-hidden="true">＋</span><span class="words" id="addWords">Add songs</span></button>
+      <button id="settings" class="icon hide" aria-label="Settings" title="Settings"></button>
+      <button id="modeChip" class="modeChip" title="Where this player gets its songs (opens Settings)"></button>
+    </div>
+  </div>
+  <div class="bar v2Search">
+    <div class="search">
+      <input id="search" type="search" placeholder="Songs, artists, albums" autocomplete="off" aria-label="Search">
+    </div>
+  </div>
+  <div class="v2Tabs">
+    <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
+    <div id="groupTabs" class="gtabs" role="tablist" aria-label="Show the library as"></div>
+    <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
+  </div>
+  <div class="bar sub">
+    <span id="count">Loading…</span>
+    <span class="filters">
+      <select id="sort" aria-label="Sort by"></select>
+      <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
+      <details class="v2More">
+        <summary aria-label="More choices" title="More choices"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary>
+        <div class="v2MorePanel">
+          <button id="selectBtn" class="icon" aria-pressed="false" aria-label="Select several songs" title="Select several"></button>
+          <select id="groupBy" aria-label="Show as"></select>
+          <select id="langFilter" aria-label="Language"></select>
+          <button id="lookBtn" class="icon" aria-label="Colours, size and player side" title="Colours, size and player side"></button>
+          <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
+        </div>
+      </details>
+    </span>
+  </div>
+  <div id="chips" class="fchips hide" role="group" aria-label="Filters in use"></div>
+  <div id="banner" class="bar banner hide">
+    <button id="bClose" class="back" aria-label="Back to all songs" title="Back (or pull the list down)"></button>
+    <div class="bText"><b id="bTitle"></b> <span id="bInfo" class="dim"></span></div>
+    <button id="bPlay" class="icon" aria-label="Play these" title="Play these"></button>
+    <button id="bShuffle" class="icon" aria-label="Shuffle these" title="Shuffle these"></button>
+    <button id="bMore" class="icon hide" aria-label="More for this playlist">⋯</button>
+  </div>
+</header>
+
+<div id="filterHint" class="hide" role="status"><span id="fhText"></span> <button id="fhAll" class="primary">Show all matches</button></div>
+<nav id="letters" class="hide" aria-label="Jump to a letter"></nav>
+<div id="fastScroll" class="hide" role="scrollbar" aria-controls="scroller" aria-orientation="vertical" aria-label="Scroll the list: drag"><span></span></div><div id="letterBubble" class="hide" aria-hidden="true"></div>
+<main id="scroller" tabindex="-1" aria-label="Songs (arrow keys move, Shift selects)">
+  <div id="rows"></div>
+  <div id="empty" class="hide">
+    <h2 id="emptyTitle">No songs here yet</h2>
+    <p id="emptyText">Songs you add are copied into this browser and play without internet.</p>
+    <div class="choices center"><button id="addEmpty" class="primary big">Add songs</button>
+      <button id="emptySettings" class="big">Use Google Drive</button></div>
+  </div>
+</main>
+
+<section id="lyricsPanel" class="hide" tabindex="0" role="region" aria-label="Lyrics">
+  <div class="lyrHead"><b id="lyrTitle"></b><button id="lyrClose" class="icon" aria-label="Close the lyrics" title="Close the lyrics">✕</button></div>
+  <p id="lyrStatus" class="dim" role="status"></p>
+  <div class="lyrTools"><a id="lyrTranslate" class="btn hide" target="_blank" rel="noopener">Translate</a><button id="lyrAgain">Search again</button></div>
+  <div id="lyrLines"></div>
+  <p class="dim lyrCredit">Lyrics from LRCLIB. Tap a line to jump there.</p>
+</section>
+
+<button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
+
+<div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
+<div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
+  <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
+  <b id="selN"></b>
+  <button id="selAll">All</button><button id="selNone">None</button>
+  <button id="selNext">Play next</button><button id="selQueue">Add to queue</button><button id="selLabel">Label…</button><button id="selList">Add to playlist</button>
+  <button id="selKeep" class="hide">Keep on this device</button>
+  <button id="selRemove" class="hide danger">Remove…</button>
+</div>
+
+<footer id="player" class="idle">
+  <div class="sideHead">
+    <button id="npSwap" class="icon" aria-label="Move the player to the other side" title="Move to the other side (or swipe with two fingers)"></button>
+    <span>Now playing</span>
+    <button id="npClose" class="icon" aria-label="Make the player small" title="Make the player small"></button>
+  </div>
+  <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
+  <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the song: drag left or right" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
+  <div id="scrubTime" aria-hidden="true"></div>
+  <div class="now">
+    <button id="npExpand" class="icon" aria-label="Open the big player" title="Open the big player"></button>
+    <img id="npCover" alt="" hidden>
+    <button id="npJump" class="npText" title="Show this song in the list (J)" aria-label="Show the playing song in the list">
+      <div id="npTitle">Nothing playing</div>
+      <div id="npArtist"></div>
+      <div id="npTimeS" class="dim"></div>
+    </button>
+    <div id="npTime">0:00 / 0:00</div>
+    <button id="npAdd" class="icon" aria-label="Add to a playlist" title="Add to a playlist (hold: the last one)"></button>
+    <button id="npFav" class="icon fav" aria-label="Add to favourites" aria-pressed="false" title="Favourite (F)"></button>
+    <button id="queueBtn" class="icon" aria-label="Up next" title="Up next (Q)"><span id="queueN" class="badge hide"></span></button>
+    <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
+    <button id="speedBtn" class="speed" aria-label="Playback speed" title="Playback speed">1×</button>
+    <button id="npStation" class="icon" aria-label="Start a station from this song" title="Station: songs like this one"></button>
+  </div>
+  <div class="controls">
+    <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
+    <button id="prev" class="icon" aria-label="Previous" title="Previous"></button>
+    <button id="back5" class="icon step" aria-label="Back 5 seconds" title="Back 5 s (←; Shift+← 30 s)"></button>
+    <button id="play" class="icon main" aria-label="Play" title="Play or pause"></button>
+    <button id="fwd5" class="icon step" aria-label="Forward 5 seconds" title="Forward 5 s (→; Shift+→ 30 s)"></button>
+    <button id="next" class="icon" aria-label="Next" title="Next"></button>
+    <button id="repeat" class="icon" aria-label="Repeat" title="Repeat"></button>
+    <span class="volume"><button id="mute" class="icon" aria-label="Mute" aria-pressed="false" title="Mute (M)"></button>
+      <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume"></span>
+  </div>
+</footer>
+
+
+
+<dialog id="artistDialog" class="wide">
+  <div class="artistHead"><div id="arAvatar" class="cover big"></div>
+    <div><h2 id="arName"></h2><p id="arInfo" class="dim"></p></div></div>
+  <div class="bar wrap">
+    <button id="arPlay" class="primary">Play all</button><button id="arShuffle">Shuffle</button>
+    <button id="arQueue">Add to queue</button><button id="arShow">Show in library</button>
+  </div>
+  <div class="bar tabs" role="tablist" aria-label="Artist">
+    <button id="arTabMine" role="tab">In your library</button>
+    <button id="arTabMore" role="tab">More by this artist</button>
+  </div>
+  <p id="arStatus" class="status" role="status"></p>
+  <div id="arList" class="flist" tabindex="0" role="region" aria-label="Songs"></div>
+  <div class="actions"><button id="arClose">Close</button></div>
+</dialog>
+
+<dialog id="queueDialog">
+  <h2>Up next</h2>
+  <p id="quStation" class="status hide"><span id="quStationText"></span> <button id="quStationStop" class="link">Stop the station</button></p>
+  <div id="quRecent" class="hide"><b>Recent stations</b><div id="quRecentList" class="qkChips"></div></div>
+  <p id="quInfo" class="dim"></p>
+  <div id="quList" class="flist" tabindex="0" role="region" aria-label="Up next"></div>
+  <div class="actions"><button id="quClear" class="danger">Clear</button><button id="quClose">Close</button></div>
+</dialog>
+
+<dialog id="infoDialog">
+  <div class="artistHead"><img id="inArt" alt="" class="cover big"><div><h2 id="inTitle"></h2><p><button id="inArtist" class="link"></button></p></div></div>
+  <table class="keys"><tbody id="inFacts"></tbody></table>
+  <div class="copyrow"><code id="inLink"></code></div>
+  <div class="bar wrap"><a id="inOpen" class="btn" target="_blank" rel="noopener">Open in a new tab</a><button id="inCopy">Copy link</button>
+    <button id="inYt">Search on YouTube</button><button id="inListen" class="hide">Listen</button><button id="inLike" class="hide">More like this</button></div>
+  <div class="actions"><button id="inClose">Close</button></div>
+</dialog>
+
+<dialog id="listenDialog">
+  <h2 id="liTitle"></h2>
+  <p class="dim" id="liInfo"></p>
+  <iframe id="liFrame" title="Player of the site the song is on" allow="autoplay; encrypted-media" loading="lazy"></iframe>
+  <div class="actions"><button id="liGet" class="primary">Get</button><button id="liClose">Close</button></div>
+</dialog>
+
+<dialog id="speedDialog">
+  <h2 id="spNow">1×</h2>
+  <div class="spRow"><button id="spDown" class="icon round" aria-label="Slower">−</button>
+    <input id="spRange" type="range" aria-label="Speed"><button id="spUp" class="icon round" aria-label="Faster">+</button></div>
+  <div id="spChips" class="spChips"></div>
+  <p class="dim" id="spNote"></p>
+</dialog>
+
+<dialog id="lookDialog">
+  <h2>Look</h2>
+  <h3>Colours</h3><div class="chips" data-look="theme"><button data-v="auto">Auto</button><button data-v="dark">Night</button><button data-v="light">Day</button></div>
+  <h3>Size</h3><div class="chips" data-look="size"><button data-v="auto">Auto</button><button data-v="compact">Compact</button><button data-v="large">Large (car)</button></div>
+  <h3>Movement</h3><div class="chips" data-look="motion"><button data-v="full">Full</button><button data-v="auto">As the device says</button><button data-v="off">Off</button></div>
+  <h3>Big player</h3><div class="chips" data-look="side"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="off">Bottom bar</button></div>
+  <p class="dim">Auto picks by the device: compact with a mouse, touch-sized on phones, car-sized on big touch screens; night or day as the device says.</p>
+</dialog>
+
+<dialog id="pickDialog">
+  <h2 id="pkTitle"></h2>
+  <div id="pkList" class="pickGrid"></div>
+</dialog>
+
+<dialog id="keysDialog">
+  <h2>Keyboard shortcuts</h2>
+  <table class="keys"><tbody id="keysList"></tbody></table>
+  <p class="dim">Shortcuts pause while you type in a box. Media keys on keyboards and headphones work too.</p>
+  <div class="actions"><button id="keysClose">Close</button></div>
+</dialog>
+
+<dialog id="addDialog">
+  <h2>Add songs</h2>
+  <div id="deskInfo" class="hide">
+    <p>This player is showing the music folder on this PC:</p>
+    <p><b id="deskFolder"></b></p>
+    <p class="dim">Songs downloaded or imported with the desktop app appear here. Favourites, play counts and languages are shared with it.</p>
+    <div class="choices"><button id="rescan" class="primary big">Look for new songs</button></div>
+  </div>
+  <div id="localAdd">
+  <p>Songs are copied into this browser, so they keep playing offline. The originals are not changed.</p>
+  <div class="choices">
+    <button id="pickFiles" class="primary big">Choose songs</button>
+    <button id="pickFolder" class="big">Choose a folder</button>
+  </div>
+  <input id="inFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.flac,.ogg,.opus,.wav,.aac" hidden>
+  <input id="inFolder" type="file" webkitdirectory multiple hidden>
+  <label class="line">File names without tags are read as
+    <select id="nameOrder">
+      <option value="title-artist">Title - Artist</option>
+      <option value="artist-title">Artist - Title</option>
+    </select>
+  </label>
+  <details class="desk">
+    <summary>Older: bring favourites from the old desktop window <span class="dim">(legacy, this browser's own library only)</span></summary>
+    <p class="dim">Bring over favourites, play counts and the languages you set by hand. Choose <b>library_stats.json</b> and
+       <b>app_state.json</b> from the desktop app's folder (either or both). Add your songs first.</p>
+    <button id="pickDesk">Choose those files</button>
+    <input id="inDesk" type="file" multiple accept=".json,application/json" hidden>
+  </details>
+  </div>
+  <p id="addStatus" class="status" role="status"></p>
+  <progress id="addProgress" value="0" max="1" hidden></progress>
+  <p class="dim" id="addHint">On a computer you can also drop files anywhere on this page.
+     If nothing opens on this screen, it cannot read files; sending songs from another device comes next.</p>
+  <div class="actions"><button id="addClose">Close</button></div>
+</dialog>
+
+<dialog id="songDialog">
+  <h2 id="sdTitle"></h2>
+  <p id="sdInfo" class="dim"></p>
+  <div class="choices column">
+    <button id="sdNext" class="big">Play next</button>
+    <button id="sdQueue" class="big">Add to play queue</button>
+    <button id="sdAddTo" class="big">Add to playlist</button>
+    <button id="sdStation" class="big">Start a station from this song</button>
+    <button id="sdStationNew" class="big hide">Find new songs like this</button>
+    <button id="sdArtist" class="big">This artist</button>
+    <button id="sdKind" class="big">This is a long item</button>
+    <button id="sdReveal" class="big hide">Show in folder</button>
+    <button id="sdSource" class="big hide">Open where it came from</button>
+    <button id="sdLang" class="big">Change language</button>
+    <button id="sdEdit" class="big hide">Edit name and tags</button>
+    <button id="sdCover" class="big">Change the cover</button>
+    <button id="sdLabels" class="big">Labels…</button>
+    <button id="sdTake" class="big hide">Remove from this playlist</button>
+    <button id="sdKeep" class="big hide">Keep on this device</button>
+    <button id="sdFavAll" class="big hide">Favourite for everyone</button>
+    <button id="sdHide" class="big danger hide">Remove…</button>
+    <button id="sdRemove" class="big danger">Remove from this browser</button>
+  </div>
+  <div class="actions"><button id="sdClose">Close</button></div>
+</dialog>
+
+<dialog id="editDialog">
+  <h2>Edit name and tags</h2>
+  <p class="dim">The file is renamed to match, in your usual name order. Favourites, plays and language stay with the song.</p>
+  <label class="line">Artist <input id="edArtist" type="text" autocomplete="off"></label>
+  <label class="line">Title <input id="edTitle" type="text" autocomplete="off"></label>
+  <label class="line">Album <input id="edAlbum" type="text" autocomplete="off"></label>
+  <label class="line">Year <input id="edYear" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+  <label class="line">Genre <input id="edGenre" type="text" autocomplete="off"></label>
+  <p id="edStatus" class="status" role="status"></p>
+  <div class="actions"><button id="edClose">Cancel</button><button id="edSave" class="primary">Save</button></div>
+</dialog>
+
+<dialog id="langDialog">
+  <h2>Language</h2>
+  <p id="ldInfo" class="dim"></p>
+  <div id="ldChoices" class="choices"></div>
+  <label class="line">Another language
+    <input id="ldOther" type="text" autocomplete="off" placeholder="Type a language">
+    <button id="ldSet">Set</button>
+  </label>
+  <div class="actions"><button id="ldAuto">Work it out automatically</button><button id="ldClose">Close</button></div>
+</dialog>
+
+<dialog id="setDialog" class="wide">
+  <div class="seg" role="tablist" aria-label="Settings"><button id="setTabMain" role="tab" aria-selected="true">Settings</button><button id="setTabSetup" role="tab" aria-selected="false">Set up</button></div>
+  <fieldset class="look"><legend>Look on this device</legend>
+    <div class="group"><b>Colours</b>
+      <label><input type="radio" name="theme" value="auto"> Auto</label>
+      <label><input type="radio" name="theme" value="dark"> Night</label>
+      <label><input type="radio" name="theme" value="light"> Day</label></div>
+    <div class="group"><b>Sound</b>
+      <label><input type="checkbox" id="levelOn"> Even out loudness <span class="dim">(songs measured on the PC play at a similar level)</span></label></div>
+    <div class="group"><b>Size</b>
+      <label><input type="radio" name="size" value="auto"> Auto</label>
+      <label><input type="radio" name="size" value="compact"> Compact</label>
+      <label><input type="radio" name="size" value="large"> Large (car)</label></div>
+  </fieldset>
+  <fieldset class="look"><legend>This device</legend>
+    <div id="whoLine" class="line hide">Who is listening <b id="whoName"></b> <button id="whoChange">Change</button></div>
+    <label class="line">Name <input id="devName" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Dad's phone, Car"></label>
+    <p class="dim">Sent with the songs you ask for or upload, so the PC can show who added what.</p>
+    <div class="bar wrap"><button id="installBtn" class="primary hide">Install as an app</button></div>
+    <label id="telLine" class="check hide"><input type="checkbox" id="telOn" checked> Send how the player is used here to the PC (counts, songs played, errors; no searches or sign-ins)</label>
+    <div id="hiddenLine" class="hide"><div class="line">Hidden songs <b id="hiddenN"></b> <button id="hiddenShow">Show again…</button></div><div id="hiddenList" class="flist hide"></div></div>
+    <p id="installInfo" class="dim"></p>
+  </fieldset>
+  <fieldset id="peopleBox" class="look hide"><legend>People (this PC decides)</legend>
+    <p class="dim">Profiles keep each person's favourites and hidden songs apart. They are not passwords: anyone who can open the library can read all of it.</p>
+    <div id="pplList" class="flist"></div>
+    <label class="line">Favourites <select id="polFav"><option value="both">Everyone's and each person's own</option><option value="shared">Only everyone's</option><option value="private">Only each person's own</option></select></label>
+    <label class="line">Playlists <select id="polLists"><option value="both">Shared or private, as each owner chooses</option><option value="shared">Always shared</option><option value="private">Always private</option></select></label>
+    <label class="check"><input type="checkbox" id="polNew"> Devices may add new people</label>
+  </fieldset>
+  <fieldset class="look"><legend>Playing on this device</legend>
+    <div class="group"><b>Continue where I stopped</b>
+      <label><input type="radio" name="resumeMode" value="long"> Long items only</label>
+      <label><input type="radio" name="resumeMode" value="all"> Everything</label>
+      <label><input type="radio" name="resumeMode" value="off"> Off</label>
+      <label class="line">Long items are <input id="longMin" type="number" min="3" max="180" step="1" inputmode="numeric"> minutes or more
+        <span class="dim">(lectures, podcasts; they are listed apart from songs)</span></label></div>
+  </fieldset>
+  <h2>Where your music is</h2>
+
+  <div id="setPc" class="hide">
+    <p>This page runs on your PC and shows this music folder:</p>
+    <p class="path"><b id="pcFolder"></b> <span id="pcCloud" class="chip"></span></p>
+    <label class="line">Use another folder
+      <input id="pcFolderIn" type="text" autocomplete="off" placeholder="Paste a folder path, e.g. G:\My Drive\Music">
+      <button id="pcFolderSet">Use it</button></label>
+    <p id="pcStatus" class="status" role="status"></p>
+    <h3>Your phone and car</h3>
+    <ol class="setupPhone">
+      <li>Make sure the folder above is inside <b>Google Drive → My Drive</b> (step 1 below explains how).</li>
+      <li>On this PC open <a id="pagesLink" target="_blank" rel="noopener">the online player</a>, press the gear, choose <b>Google Drive</b> and do steps 2 to 5 there. Sign in with the Google account that owns the music folder.</li>
+      <li>Step 6 there shows a code. Scan it with your phone's camera (or send yourself the link) and open it in the phone's browser.</li>
+      <li>On the phone press <b>Sign in</b> and pick the <b>same Google account</b>. Then add the page to the home screen (browser menu → <b>Add to home screen</b>) so it opens like an app.</li>
+      <li>In the car, open the link the same way (type the short address, or open it from a message), then sign in.</li>
+    </ol>
+    <p class="dim">Keep this program (webserver.py) running on the PC: it downloads what the phone or car asks for and keeps their song list up to date.</p>
+    <p class="dim"><b>“Access blocked … only available for testers” (Error 403: access_denied)</b> means the Google account you picked is not on your test-user list. Either sign in with the account that owns the music folder, or add the other account in <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience → Test users</a> and share the music folder with it.</p>
+  </div>
+
+  <div id="setModes" class="choices">
+    <button id="modeBrowser" class="big" aria-pressed="true">This browser only</button>
+    <button id="modeDrive" class="big" aria-pressed="false">Google Drive</button>
+  </div>
+  <p id="modeInfo" class="dim"></p>
+
+  <div id="drivePanel" class="hide">
+    <p id="dState" class="status" role="status"></p>
+    <ol class="steps">
+      <li><details id="st1"><summary>Put your music folder in Google Drive <span class="dim">(on your PC, once)</span></summary>
+        <ol>
+          <li>Install <a href="https://www.google.com/drive/download/" target="_blank" rel="noopener">Google Drive for desktop</a> and sign in with your Google account.</li>
+          <li>In File Explorer open <b>Google Drive → My Drive</b> and make a folder, for example <b>Music</b>.</li>
+          <li>Move your songs into it, then choose it as the download folder in the desktop app (the Folder pill, or Settings on the PC's player page). Everything the PC downloads from now on is uploaded by Drive on its own.</li>
+          <li>A free Google account has 15 GB, shared with Gmail and Google Photos.</li>
+        </ol></details></li>
+      <li><details id="st2"><summary>Create your own sign-in ID <span class="dim">(once, about 10 minutes)</span></summary>
+        <p class="dim">The player has no company behind it, so it uses a sign-in ID that belongs to you. Use the same Google account as your music.</p>
+        <ol>
+          <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">New project</a> in Google Cloud. Name it <b>Music player</b> and press <b>Create</b>. Check that it is the project shown at the top of the page.</li>
+          <li>Open <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Drive API</a> and press <b>Enable</b>.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> and press <b>Get started</b>. App name: <b>Music player</b>; support email: yours. Audience: <b>External</b>. Contact email: yours. Agree, then <b>Create</b>.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>. Under <b>Test users</b> press <b>Add users</b>, enter the Gmail address that owns your music folder and save. Leave the app in <b>Testing</b>: only the accounts on this list can sign in, on any device. If you will use another Google account on the phone or in the car, add that address too, and share the music folder with it in Drive.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">Create client</a>. Application type: <b>Web application</b>; name: <b>Music player</b>.
+            <div class="copyrow">Under <b>Authorized JavaScript origins</b> press <b>Add URI</b> and paste: <code id="cOrigin"></code> <button class="copy" data-copy="cOrigin">Copy</button></div>
+            <div class="copyrow">Under <b>Authorized redirect URIs</b> press <b>Add URI</b> and paste: <code id="cRedirect"></code> <button class="copy" data-copy="cRedirect">Copy</button></div>
+            Press <b>Create</b>.</li>
+          <li>Copy the <b>Client ID</b> it shows (it ends with <code>.apps.googleusercontent.com</code>). The client secret is not needed; do not paste it anywhere.</li>
+        </ol></details></li>
+      <li><details id="st3"><summary>Paste your sign-in ID</summary>
+        <label class="line"><input id="dClient" type="text" autocomplete="off" spellcheck="false" placeholder="123456-abc.apps.googleusercontent.com">
+          <button id="dClientSave">Save</button></label>
+        <p id="dClientSite" class="dim hide">Filled in by this page for every device (from its <code>config.json</code>), so phones and the car need not type it.</p>
+        <p class="dim">Changed your mind about the address of this page? The two addresses in step 2 must match it exactly.</p></details></li>
+      <li><details id="st4"><summary>Sign in to Google Drive</summary>
+        <div class="choices"><button id="dSignIn" class="primary big">Sign in with Google</button></div>
+        <ul class="dim">
+          <li>Google first says <b>Google hasn't verified this app</b>: the app is your own and still in testing. Press <b>Continue</b> (sometimes under <b>Advanced</b>).</li>
+          <li>Tick the box for <b>Google Drive</b> access. The player needs it to read the songs your PC uploads and to leave your song requests in the music folder. It never deletes anything.</li>
+          <li>Sign-in lasts about an hour; after that the page signs you in again by itself, which takes a moment.</li>
+          <li><b>“Access blocked … only available for testers”</b> (Error 403: access_denied): the account you picked is not a test user. Go back, pick the account that owns the music folder, or add this one in step 2's <b>Test users</b>.</li>
+        </ul></details></li>
+      <li><details id="st5"><summary>Choose the music folder</summary>
+        <label class="line"><input id="dFolderQ" type="text" autocomplete="off" placeholder="Folder name, e.g. Music"><button id="dFolderFind">Find</button></label>
+        <div id="dFolders" class="choices column"></div>
+        <label class="line">or paste its Drive link <input id="dFolderLink" type="text" autocomplete="off" placeholder="https://drive.google.com/drive/folders/…"><button id="dFolderUse">Use it</button></label>
+      </details></li>
+      <li><details id="st6"><summary>Your phone, tablet or car</summary>
+        <ol>
+          <li>Scan this code with the phone's camera, or copy the link and open it on the phone or in the car.</li>
+          <li>Press <b>Sign in</b> there and pick the same Google account as here (<b id="dEmailHint">the one that owns the music folder</b>).</li>
+          <li><b>In the car</b> (no camera, slow typing): once the sign-in ID is saved in the page (below), type only <b id="dShortAddr"></b>, open ⚙, choose <b>Google Drive</b> and press <b>Sign in</b>. The music folder is found by itself.</li>
+          <li>Optional: browser menu → <b>Add to home screen</b>, so it opens like an app.</li>
+        </ol>
+        <p class="dim">The link holds your sign-in ID, folder and account name, not your password. Error 403 access_denied on the other device: see step 4.</p>
+        <div id="dSiteBox" class="hide">
+          <h3>Save the sign-in ID in the page (once, for the car)</h3>
+          <p class="dim">A sign-in ID is not a secret: Google shows it in every sign-in address, and only your test users can sign in with it.
+            Press <b>Copy</b>, then <b>Open the file</b>, replace everything there with what you copied, and press <b>Commit changes</b>. The page picks it up within a few minutes.</p>
+          <div class="copyrow"><code id="dSiteJson"></code><button id="dSiteCopy" class="copy">Copy</button><a id="dSiteEdit" class="btn" target="_blank" rel="noopener">Open the file</a></div>
+        </div>
+        <div id="dQrWrap"><canvas id="dQr" width="10" height="10"></canvas></div>
+        <div class="copyrow"><code id="dLink"></code> <button class="copy" data-copy="dLink">Copy link</button></div>
+      </details></li>
+    </ol>
+    <div id="kBox" class="hide">
+      <h3>On this device</h3>
+      <p id="kInfo" class="dim"></p>
+      <div class="bar"><button id="kFavs">Keep all favourites</button><button id="kClear" class="danger">Remove all copies</button></div>
+      <div id="kRun" class="hide"><progress id="kProg" max="1" value="0"></progress>
+        <div class="bar"><span id="kNow" class="dim"></span><button id="kStop">Stop</button></div></div>
+    </div>
+    <div class="actions"><button id="dOff" class="danger">Disconnect Google Drive on this device</button></div>
+  </div>
+  <details class="desk" id="ytBox">
+    <summary>YouTube search on this device <span class="dim">(optional, needs your own free key)</span></summary>
+    <p class="dim">Lets the phone, car or any browser search YouTube and its charts directly. It is separate from everything else: without a key nothing changes.
+      Google allows 10,000 units a day for free; one search uses 101, so about 99 searches a day. Every call is counted below.</p>
+    <ol>
+      <li>In <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud → YouTube Data API v3</a> press <b>Enable</b> (same project as your sign-in ID).</li>
+      <li>Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → <b>Create credentials → API key</b>.</li>
+      <li>Edit the key: under <b>Website restrictions</b> add <code id="ytOrigin"></code>, under <b>API restrictions</b> choose <b>YouTube Data API v3</b>. Save.</li>
+      <li>Paste the key (it starts with <code>AIza</code>):</li>
+    </ol>
+    <label class="line"><input id="ytKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…"><button id="ytKeySave">Save</button><button id="ytKeyOff" class="danger hide">Remove</button></label>
+    <p id="ytState" class="status" role="status"></p>
+    <div id="ytUsage" class="usage"></div>
+  </details>
+  <details class="desk tabSetup" id="recBox">
+    <summary>Song recognition <span class="dim">(off until you switch it on)</span></summary>
+    <p class="dim">Names a song from its sound: the <b>Listen</b> button in Get new music, and <b>Name songs</b> in Library tools. Both ways compute a fingerprint
+      (numbers, not the sound) on this PC and send it to an outside service. Songs you only play are never sent.</p>
+    <label class="check"><input type="checkbox" id="recShazam"> <span><b>Clips and files</b>: fingerprint goes to Shazam. Works for the microphone. <span id="recShazamWhy" class="dim"></span></span></label>
+    <label class="check"><input type="checkbox" id="recAcoust"> <span><b>Whole files only</b>: fingerprint and length go to acoustid.org. Second opinion for library files. <span id="recAcoustWhy" class="dim"></span></span></label>
+    <label class="line">Application key <input id="recKey" type="text" autocomplete="off" spellcheck="false" placeholder="from acoustid.org → New application"><button id="recSave">Save</button></label>
+    <p class="dim">Install on this PC: <code>python -m pip install shazamio</code> and, for whole files, the <code>fpcalc</code> program (Chromaprint) on PATH.</p>
+    <p id="recState" class="status" role="status"></p>
+  </details>
+  <details class="desk" id="habitBox">
+    <summary>Your listening on this device</summary>
+    <p class="dim">The player notes which songs you finish and which you skip, and for how long you listen. It stays in this browser and is sent nowhere.
+      Shuffle uses it: songs you often skip come up less, songs you finish a little more.</p>
+    <div id="habits"></div>
+    <div class="bar"><button id="habitClear" class="danger">Forget my listening</button></div>
+  </details>
+  <div class="actions"><button id="setClose">Close</button></div>
+</dialog>
+
+<dialog id="toolsDialog" class="wide">
+  <h2>Library tools</h2>
+  <div class="bar tabs" role="tablist" aria-label="Library tools">
+    <button id="tTabImport" role="tab">Import songs</button>
+    <button id="tTabWatch" role="tab">Watched folders</button>
+    <button id="tTabFollow" role="tab">Followed links</button>
+    <button id="tTabDup" role="tab">Duplicates</button>
+    <button id="tTabLow" role="tab">Low quality</button>
+    <button id="tTabCheck" role="tab">Check songs</button>
+    <button id="tTabName" role="tab">Name songs</button>
+    <button id="tTabMarked" role="tab">Marked for deletion</button>
+    <button id="tTabUsage" role="tab">Usage</button>
+    <button id="tTabCovers" role="tab">Covers</button>
+    <button id="tTabExport" role="tab">Export</button>
+    <button id="tTabActivity" role="tab">Activity</button>
+  </div>
+  <div id="tImportBox">
+    <p class="dim">Copies songs from another folder, or from anywhere on this PC, into your library. Nothing there is moved or changed.</p>
+    <div id="tPlaces" class="bar wrap"></div>
+    <label class="line">Folder <input id="tFolder" type="text" autocomplete="off" placeholder="Paste a folder path, or pick one above"></label>
+    <label class="check"><input id="tDisk" type="checkbox"> Search the whole folder like a disk: skip system and program folders, and sounds under a minute</label>
+    <label class="check"><input id="tFake" type="checkbox"> Check for fake high bitrates (slower)</label>
+    <label class="check"><input id="tKeep" type="checkbox"> Keep the folders as they are in the source <span class="dim">(under Imported/&lt;folder name&gt; in your library; otherwise placed like downloads)</span></label>
+    <div class="bar"><button id="tScan" class="primary">Look for songs</button></div>
+    <details id="tHistory"><summary>Past imports</summary><div id="tRuns" class="flist"></div></details>
+  </div>
+  <div id="tCheckBox" class="hide">
+    <p class="dim">What each song is missing. Tick songs (or none for all shown), then fix them. Lyrics are checked on this device.</p>
+    <div id="tCheckFilters" class="chips" role="group" aria-label="Show songs missing"></div>
+    <div class="bar wrap">
+      <button id="tFixCovers">Fill cover and album</button><button id="tFixPop">Look up views</button>
+      <button id="tFixLoud">Measure loudness</button><button id="tFixLyrics">Find lyrics</button>
+      <label class="check"><input type="checkbox" id="tCheckAll"> Tick all shown</label>
+    </div>
+  </div>
+  <div id="tUsageBox" class="hide">
+    <p class="dim">How the player is used on each device. Devices send this every few minutes (Settings → This device can turn it off). Kept in <code>_player/telemetry</code> in the music folder.</p>
+  </div>
+  <div id="tMarkedBox" class="hide">
+    <p class="dim">Songs people asked to delete. <b>Delete</b> moves the file to <code>_player/trash</code> in the music folder; it is removed for good after <span id="tTrashDays"></span> days. <b>Keep</b> takes the mark off.</p>
+    <h3>Trash</h3><div id="tTrash" class="flist"></div>
+  </div>
+  <div id="tNameBox" class="hide">
+    <p class="dim">Listens to songs that have no proper name (no artist, "Track 03", a recorder's file name) and proposes the right artist, title, album, year and cover.
+      Nothing changes until you press Fix. <span id="tNameState"></span></p>
+    <div class="bar wrap"><button id="tNameScan" class="primary">Check songs without a name</button>
+      <label class="check"><input type="checkbox" id="tNameBetter"> Also get a better copy of each (the old file is kept in _replaced)</label></div>
+  </div>
+  <div id="tLowBox" class="hide">
+    <p class="dim">Finds songs below the bitrate limit, or that sound converted from a low-quality copy. Ticked songs are downloaded again; the old file is kept in _replaced in the music folder and comes back if the download fails.</p>
+    <div class="bar"><button id="tLowScan" class="primary">Check my songs</button></div>
+  </div>
+  <div id="tWatchBox" class="hide">
+    <p class="dim">New songs that appear in these folders (for example your phone's sync folder) are imported with the suggested action: copied in, or a better copy is fetched.</p>
+    <label class="line">Folder <input id="tWatchIn" type="text" autocomplete="off" placeholder="Paste a folder path"><button id="tWatchAdd">Watch it</button></label>
+    <label class="check"><input id="tWatchAuto" type="checkbox"> Check by itself while the player server runs (every hour)</label>
+    <div class="bar"><button id="tWatchCheck" class="primary">Check now</button></div>
+  </div>
+  <div id="tFollowBox" class="hide">
+    <p class="dim">New songs in followed playlists, albums and channels are fetched. Songs you already have, or deleted, are not fetched again.</p>
+    <label class="line">Link <input id="tFollowIn" type="url" autocomplete="off" placeholder="Playlist, album or channel link"><button id="tFollowAdd">Follow</button></label>
+    <label class="check"><input id="tFollowCatch" type="checkbox"> Also get the songs already in it</label>
+    <label class="check"><input id="tFollowAuto" type="checkbox"> Check by itself once a day while the player server runs</label>
+    <div class="bar"><button id="tFollowCheck" class="primary">Check now</button></div>
+  </div>
+  <div id="tCoversBox" class="hide">
+    <p class="dim">Looks songs up in the music catalogue and writes the cover, album, genre and year into the files (MP3 and M4A). Songs already handled are remembered and skipped next time.</p>
+    <div class="choices column"><button id="tCoversMissing" class="big primary">Fill in missing covers and album info</button>
+      <button id="tCoversUpgrade" class="big">Replace covers with square album art</button></div>
+  </div>
+  <div id="tActivityBox" class="hide">
+    <p class="dim">Who asked for and added what. Kept on this PC only and shown only here. Names are the ones each device was given in its Settings.</p>
+    <div id="acSummary" class="acSummary"></div>
+    <div id="acList" class="flist"></div>
+  </div>
+  <div id="tExportBox" class="hide">
+    <p class="dim">Copies songs to a folder, for example a USB stick for the car. Your library is not changed.</p>
+    <label class="line">Songs <select id="tExpWhat"></select></label>
+    <label class="line">To folder <input id="tExpDest" type="text" autocomplete="off" placeholder="Paste a folder path, for example E:\Music"></label>
+    <label class="line">File names <select id="tExpNames"><option value="keep">Keep as they are</option><option value="title_artist">Title - Artist</option><option value="artist_title">Artist - Title</option></select></label>
+    <fieldset class="strip"><legend>Remove from the copies</legend><div id="tExpStrip"></div></fieldset>
+    <div class="bar"><button id="tExpGo" class="primary">Export</button></div>
+  </div>
+  <div id="tProgress" class="hide"><progress id="tBar" max="1" value="0"></progress> <button id="tStop">Stop</button></div>
+  <p id="tStatus" class="status" role="status"></p>
+  <div id="tFilters" class="bar tabs hide"></div>
+  <div id="tList" class="flist" tabindex="0" role="region" aria-label="Results"></div>
+  <div class="actions"><button id="tClose">Close</button><button id="tGo" class="primary hide"></button></div>
+</dialog>
+
+<dialog id="findDialog" class="wide">
+  <h2>Get new music</h2>
+  <div class="bar">
+    <div class="search"><input id="fQuery" type="search" placeholder="Song, artist or album" autocomplete="off" aria-label="Find music"></div>
+    <select id="fKind" aria-label="Search in"></select>
+    <button id="fGo" class="primary" aria-label="Search"><span class="words">Search</span></button>
+    <button id="fListen" class="hide" aria-label="Listen: name the song that is playing around you" title="Name the song that is playing around you">🎙 <span class="words">Listen</span></button>
+  </div>
+  <div id="fRecent" class="recent hide" role="group" aria-label="Recent searches"></div>
+  <div class="bar tabs" role="tablist" aria-label="Find music">
+    <button id="fTabResults" role="tab">Results</button>
+    <button id="fTabTop" role="tab">Top songs</button>
+    <button id="fTabLinks" role="tab" class="hide">Links · YouTube</button>
+    <button id="fTabCsv" role="tab" class="pcOnly hide">Shazam CSV</button>
+    <button id="fTabReq" role="tab">Requests <span id="fReqN"></span></button>
+  </div>
+  <div id="fCountryBar" class="bar wrap"><span id="fTopSource" class="chips seg" role="group" aria-label="Chart from"></span>
+    <select id="fTopLang" aria-label="Language of the top songs"></select>
+    <span id="fCountryChips" class="chips flags" role="group" aria-label="Country"></span>
+    <select id="fCountry" aria-label="More countries"></select>
+    <label class="sortBy">Sort <select id="fSort" aria-label="Sort the results"></select></label></div>
+  <div id="fPrev" class="hide" role="group" aria-label="Sample player">
+    <button id="fPrevPlay" class="icon" aria-label="Pause the sample"></button>
+    <div class="text"><b id="fPrevTitle"></b>
+      <input id="fPrevSeek" type="range" min="0" max="1000" value="0" aria-label="Position in the sample"></div>
+    <span id="fPrevTime" class="dim">0:00</span>
+    <button id="fPrevStop" class="icon" aria-label="Stop the sample">✕</button>
+  </div>
+  <div id="fLinksBox" class="hide">
+    <textarea id="fLinks" rows="4" placeholder="Paste links or song names, one per line: YouTube videos, playlists and albums, SoundCloud, Bandcamp, Spotify or Apple Music links, or Artist - Title"></textarea>
+    <p id="fLinksHelp" class="dim">Any YouTube video, podcast or playlist: find it on YouTube, tap <b>Share → Copy link</b> and paste it here.
+      With this player added to the home screen on Android, <b>Share → Music</b> sends it straight here.</p>
+    <div class="bar wrap"><a id="fYt" class="btn" target="_blank" rel="noopener">Open YouTube</a>
+      <label class="sortBy">Save as <select id="fLinkKind" aria-label="Save as">
+        <option value="song">Song (audio)</option><option value="podcast">Podcast (audio, Podcasts folder)</option><option value="video">Video (MP4, Videos folder)</option></select></label></div>
+    <div class="bar"><button id="fLinksGo" class="primary">Find tracks</button><button id="fLinksGet" class="hide">Get selected</button>
+      <button id="fLinksAll" class="hide">Select all</button></div>
+  </div>
+  <div id="fCsvBox" class="hide">
+    <p class="path">CSV: <b id="fCsvPath"></b></p>
+    <label class="line">Use another CSV <input id="fCsvIn" type="text" autocomplete="off" placeholder="Paste the path of the CSV file on this PC"><button id="fCsvSet">Use it</button></label>
+    <div class="bar"><button id="fCsvRun" class="primary">Get missing songs</button></div>
+  </div>
+  <p id="fStatus" class="status" role="status"></p>
+  <div id="fList" class="flist" tabindex="0" role="region" aria-label="Results"></div>
+  <div class="actions"><button id="fClose">Close</button></div>
+</dialog>
+
+<dialog id="listsDialog">
+  <h2>Playlists</h2>
+  <div id="plList" class="choices column"></div>
+  <label class="line">New playlist
+    <input id="plName" type="text" autocomplete="off" placeholder="Name">
+    <button id="plCreate" class="primary">Create</button>
+  </label>
+  <div class="actions"><button id="plClose">Close</button></div>
+</dialog>
+
+<dialog id="stationDialog">
+  <h2 id="stTitle">Station</h2>
+  <div class="choices column">
+    <button id="stRefresh" class="big">New picks</button>
+    <button id="stSame" class="big" aria-pressed="false">Same language only</button>
+    <button id="stSave" class="big">Save as a playlist</button>
+    <button id="stNew" class="big hide">Find new songs like this</button>
+    <button id="stStop" class="big danger">Stop the station</button>
+  </div>
+</dialog>
+
+<dialog id="coverDialog" class="wide">
+  <h2>Cover</h2>
+  <p id="cvFor" class="dim"></p>
+  <label class="line"><input id="cvQuery" type="search" autocomplete="off" aria-label="Search for covers"><button id="cvGo">Search</button></label>
+  <div id="cvGrid" class="cvGrid"></div>
+  <p id="cvStatus" class="status" role="status"></p>
+  <div class="bar wrap"><label class="btn">From a file or photo<input id="cvFile" type="file" accept="image/*" hidden></label></div>
+</dialog>
+
+<dialog id="runDialog" class="wide">
+  <h2 id="ruTitle">Import</h2>
+  <p id="ruInfo" class="dim"></p>
+  <div id="ruFilter" class="chips" role="group" aria-label="Show"></div>
+  <div id="ruList" class="flist"></div>
+  <div class="bar wrap"><button id="ruRetry" class="primary hide">Try the failed ones again</button></div>
+</dialog>
+
+<dialog id="folderDialog">
+  <h2 id="fdTitle">Folder</h2>
+  <p class="dim">Every song in this folder and the folders inside it gets this language and genre. A language you chose for a single song still wins.</p>
+  <label class="line">Language <select id="fdLang"></select></label>
+  <label class="line">Genre <input id="fdGenre" type="text" list="fdGenres" maxlength="40" autocomplete="off" placeholder="e.g. Folk, Qawwali, Pop"><datalist id="fdGenres"></datalist></label>
+  <div class="bar wrap"><button id="fdSave" class="primary">Save</button></div>
+  <p id="fdStatus" class="status" role="status"></p>
+</dialog>
+
+<dialog id="labelDialog">
+  <h2>Labels</h2>
+  <p id="lbFor" class="dim"></p>
+  <div id="lbChips" class="chips wrap" role="group" aria-label="Labels"></div>
+  <label class="line"><input id="lbNew" type="text" autocomplete="off" maxlength="40" placeholder="New label, e.g. Slow, Wedding, Punjabi · Pakistan" aria-label="New label"><button id="lbAdd">Add</button></label>
+  <label class="check" id="lbRuleRow"><input id="lbRule" type="checkbox"> <span id="lbRuleText">Give these labels to everything by this artist, now and later</span></label>
+  <p class="dim">Labels become folders in the Labels tab. A song can have several.</p>
+</dialog>
+
+<dialog id="quickDialog">
+  <h2>Add to playlist</h2>
+  <p id="qkInfo" class="dim"></p>
+  <input id="qkSearch" type="search" class="hide" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off">
+  <button id="qkNew" class="qkRow new"><span class="qkArt plus">＋</span><span class="qkText"><b>New playlist</b></span></button>
+  <label id="qkNewRow" class="line hide"><input id="qkName" type="text" maxlength="80" placeholder="Name" aria-label="Name of the new playlist" autocomplete="off"><button id="qkCreate" class="primary">Create</button></label>
+  <div id="qkList" class="qkList"></div>
+  <p id="qkEmpty" class="dim hide">No playlists yet.</p>
+  <div class="actions"><button id="qkDone" class="primary">Done</button></div>
+</dialog>
+
+<dialog id="addToDialog">
+  <h2>Add to playlist</h2>
+  <p id="atInfo" class="dim"></p>
+  <input id="atSearch" type="search" class="hide" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off">
+  <div id="atList" class="choices column"></div>
+  <label class="line">New playlist
+    <input id="atName" type="text" autocomplete="off" placeholder="Name">
+    <button id="atCreate" class="primary">Create and add</button>
+  </label>
+  <div class="actions"><button id="atClose">Close</button></div>
+</dialog>
+
+<dialog id="whoDialog">
+  <h2>Who is listening?</h2>
+  <p class="dim">Your favourites and hidden songs stay yours. Shared favourites and playlists stay shared. You can change this in Settings.</p>
+  <div id="whoList" class="choices column"></div>
+  <label class="line">New <input id="whoNew" type="text" maxlength="40" autocomplete="off" placeholder="Your name"><button id="whoAdd" class="primary">Add</button></label>
+  <p id="whoStatus" class="status" role="status"></p>
+  <div class="actions"><button id="whoLater">Not now</button></div>
+</dialog>
+
+<dialog id="removeDialog">
+  <h2>Remove <span id="rmWhat"></span>?</h2>
+  <div class="choices column">
+    <button id="rmHide" class="big">Hide for me<br><small class="dim">You stop seeing it; others still do. Undo in Settings → This device.</small></button>
+    <button id="rmAsk" class="big danger">Ask to delete<br><small class="dim">Hidden for you now; the PC decides whether the file goes.</small></button>
+  </div>
+  <div class="actions"><button id="rmCancel">Cancel</button></div>
+</dialog>
+
+<dialog id="heardDialog">
+  <h2>Listening…</h2>
+  <div id="lsMeter" class="lsMeter" aria-hidden="true"><span></span></div>
+  <p id="lsText" class="status" role="status"></p>
+  <div id="lsFound" class="hide"><img id="lsCover" alt="" hidden><div><b id="lsTitle"></b><div id="lsArtist"></div><div id="lsAlbum" class="dim"></div></div></div>
+  <div class="actions"><button id="lsClose">Close</button><button id="lsAgain" class="hide">Listen again</button><button id="lsGet" class="primary hide">Get it</button></div>
+</dialog>
+
+<dialog id="plDialog">
+  <h2 id="pdTitle"></h2>
+  <p id="pdOwner" class="dim"></p>
+  <label class="line">Name <input id="pdName" type="text" autocomplete="off"><button id="pdRename">Rename</button></label>
+  <label id="pdShareLine" class="line hide">Who <select id="pdShare"></select></label>
+  <div class="line">Icon <input id="pdIcon" type="text" maxlength="8" autocomplete="off" aria-label="Icon: type any emoji or two letters" placeholder="🙂"><button id="pdIconOff">None</button></div>
+  <div id="pdIcons" class="iconGrid" role="group" aria-label="Pick an icon"></div>
+  <div class="choices column">
+    <button id="pdExport" class="big">Save as M3U file</button>
+    <button id="pdKeep" class="big hide">Keep these songs on this device</button>
+    <button id="pdDelete" class="big danger">Delete this playlist</button>
+  </div>
+  <p class="dim">Deleting a playlist keeps its songs in the library.</p>
+  <div class="actions"><button id="pdClose">Close</button></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<audio id="audio" preload="auto"></audio>
+<script src="qr.js"></script>
+<script type="module" src="../music/app.js"></script>
+</body>
+</html>

@@ -891,3 +891,6 @@ dialog::-webkit-scrollbar-thumb, .flist::-webkit-scrollbar-thumb, .qkList::-webk
 .usageCard { padding: 12px 14px; margin: 0 0 10px; border-radius: 16px; background: var(--raise); }
 .usageCard h3 { margin: 0 0 4px; }
 .usageCard b { display: block; margin-top: 8px; font-size: var(--fs-s); }
+/* phones: the queue button stays in the player bar (the big player opens from the cover, or by swiping the bar up) */
+body:not(.np) #queueBtn { display: inline-flex !important; }
+@media (max-width: 479px) { body:not(.np) #npExpand { display: none !important; } }

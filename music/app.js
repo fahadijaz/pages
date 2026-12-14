@@ -167,6 +167,15 @@ const desktop = {
 // ---------- Google Drive: sign-in and the library in the Drive music folder ----------
 const cloud = { mode: "browser", clientId: "", folderId: "", folderName: "", email: "" };   // saved as "cloud"
 let driveToken = null;                                                                      // {token, expires}
+// Another page of the player (a new look in its own folder) sets window.PLAYER_HOME to this folder. Google only sends sign-ins
+// back to the address registered for it, which is this folder's, so the sign-in goes there and is passed back to that page.
+const HOME = window.PLAYER_HOME ? new URL(window.PLAYER_HOME, location.href) : null;
+const AUTH_RETURN = "authReturn";
+const forwarding = (() => {
+  const back = sessionStorage.getItem(AUTH_RETURN);
+  if (!back || back === location.pathname || !/^\/[\w\-/.]*$/.test(back) || !/(access_token|error)=/.test(location.hash)) return false;
+  sessionStorage.removeItem(AUTH_RETURN); location.replace(back + location.hash); return true;
+})();
 const auth = {
   async signIn({ silent = false } = {}) {
     if (!looksLikeClientId(cloud.clientId)) { openSettings("setup"); toast("Add your sign-in ID first"); return; }
@@ -174,7 +183,9 @@ const auth = {
     const st = newId();
     sessionStorage.setItem("authState", st);
     if (silent) sessionStorage.setItem("authSilent", "1"); else sessionStorage.removeItem("authSilent");
-    location.assign(authUrl(cloud.clientId, pageAddress(location), st, { hint: cloud.email, silent }));
+    const away = HOME && HOME.pathname !== location.pathname;
+    if (away) sessionStorage.setItem(AUTH_RETURN, location.pathname); else sessionStorage.removeItem(AUTH_RETURN);
+    location.assign(authUrl(cloud.clientId, pageAddress(away ? HOME : location), st, { hint: cloud.email, silent }));
   },
   /** A valid token, or null (a quiet sign-in is then started once; the page leaves and comes back). */
   async token() {
@@ -2617,10 +2628,15 @@ function stepTab(dir) {
   to.click(); to.scrollIntoView?.({ block: "nearest", inline: "center" });
   return true;
 }
+/** The song a swipe would go to: the next (dir 1) or the previous (dir -1), or null. */
+function neighbourSong(dir) {
+  return dir > 0 ? (state.upNext[0] || nextId(state.order, state.current, { shuffle: false, repeat: state.repeat === "off" ? "off" : "all", manual: true, played: state.played }))
+                 : previousId(state.order, state.current);
+}
+const COVER_SWAP_MS = 700;                      // the incoming cover stays until the real one has loaded, at most this long
 /** The playing song slides away with the finger and the next (or previous) one slides in from the other side. */
 function swipeSong(dir, box) {
-  const id = dir > 0 ? (state.upNext[0] || nextId(state.order, state.current, { shuffle: false, repeat: state.repeat === "off" ? "off" : "all", manual: true, played: state.played }))
-                     : previousId(state.order, state.current);
+  const id = neighbourSong(dir);
   if (!state.current || !id) { box.style.transition = "transform .2s"; box.style.transform = ""; return false; }
   const go = () => { if (dir > 0) goNext(true); else playSong(id); };
   if (calm()) { box.style.transform = ""; go(); return true; }
@@ -2726,6 +2742,14 @@ function startDragNow(kind, dx0) {
   if (kind === "tabs") Object.assign(d, { els: [rowsBox], canNeg: tabCan(1), canPos: tabCan(-1) });
   else if (kind === "back") Object.assign(d, { els: list, canNeg: false });
   else if (kind === "pullBack") Object.assign(d, { els: list, axis: "y", size: H * 0.5, canNeg: false });
+  else if (kind === "song" && panel.open && !$("npCover").hidden && $("npCover").getBoundingClientRect().width > 0) {
+    // the big player: the cover slides away with the finger and the next (or previous) song's cover slides in beside it
+    const dir = dx0 < 0 ? 1 : -1, id = neighbourSong(dir), cover = $("npCover"), r = cover.getBoundingClientRect(), gap = 24;
+    const ghost = document.createElement("div"); ghost.className = "cover coverGhost"; ghost.setAttribute("aria-hidden", "true");
+    Object.assign(ghost.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", zIndex: 30, transform: `translateX(${dir * (r.width + gap)}px)` });
+    if (id) { coverInto(ghost, state.byId.get(id)); document.body.append(ghost); }
+    Object.assign(d, { kind: "cover", dir, id, ghost, size: r.width + gap, els: [cover, ghost], canNeg: !!id && dir > 0, canPos: !!id && dir < 0 });
+  }
   else if (kind === "song") Object.assign(d, { els: [swipe.box] });
   else if (kind === "panelDown") Object.assign(d, { els: [$("player")], axis: "y", size: $("player").offsetHeight || H, canNeg: false });
   else if (kind === "panelUp") {                                    // the big player opens at once, below the screen, and rises with the finger
@@ -2744,6 +2768,10 @@ function moveDrag(d, dx, dy) {
     place2([d.page], `translateX(${x}px)`); place2([scroller], `translateX(${x + d.dir * d.size}px)`); d.off = x; return;
   }
   if (d.kind === "panelUp") { place2(d.els, `translateY(${Math.max(0, d.base + off)}px)`); return; }
+  if (d.kind === "cover") {
+    const x = d.id ? (d.dir > 0 ? Math.min(0, raw) : Math.max(0, raw)) : off;
+    place2([$("npCover")], `translateX(${x}px)`); place2([d.ghost], `translateX(${x + d.dir * d.size}px)`); d.off = x; return;
+  }
   const fade = Math.max(0.35, 1 - Math.abs(off) / (d.size * 1.4));
   place2(d.els, d.axis === "x" ? `translateX(${off}px)` : `translateY(${off}px)`, d.kind === "panelDown" ? undefined : fade);
 }
@@ -2760,11 +2788,26 @@ function endDrag(d) {
   }
   if (d.kind === "pager") {
     const go = decide(off, sp, d.size, d.dir > 0, d.dir < 0) !== 0, W = d.size;
+    Tel.count(tel, `swipe:pager:${go ? "go" : "back"}${d.cancelled ? ":cancelled" : ""}`);
     const t = settleMs(go ? W - Math.abs(off) : off, W);
     settle([d.page], `translateX(${go ? -d.dir * W : 0}px)`, undefined, t);
     settle([scroller], `translateX(${go ? 0 : d.dir * W}px)`, undefined, t, () => {
       d.page.remove(); clear([scroller]);
       if (!go) { pagerSwitch = true; stepTab(-d.dir); pagerSwitch = false; scroller.scrollTop = d.was; }      // back where it was
+    });
+    return;
+  }
+  if (d.kind === "cover") {
+    const go = !!d.id && decide(off, sp, d.size, d.dir > 0, d.dir < 0) !== 0, cover = $("npCover");
+    Tel.count(tel, `swipe:cover:${go ? "go" : "back"}`);
+    const t = settleMs(go ? d.size - Math.abs(off) : off, d.size);
+    settle([cover], `translateX(${go ? -d.dir * d.size : 0}px)`, undefined, t);
+    settle([d.ghost], `translateX(${go ? 0 : d.dir * d.size}px)`, undefined, t, () => {
+      if (!go) { d.ghost.remove(); clear([cover]); return; }
+      cover.style.transition = "none"; cover.style.opacity = "0"; cover.style.transform = "";
+      const shown = () => { cover.style.opacity = ""; cover.style.willChange = ""; d.ghost.remove(); };
+      cover.addEventListener("load", shown, { once: true }); setTimeout(shown, COVER_SWAP_MS);
+      if (d.dir > 0 && state.upNext[0] === d.id) goNext(true); else playSong(d.id);     // the song whose cover came in
     });
     return;
   }
@@ -2786,6 +2829,7 @@ function endDrag(d) {
 }
 document.addEventListener("touchmove", (e) => {
   if (!swipe) return;
+  if (swipe.drag && swipe.mode === "x" && e.cancelable) e.preventDefault();          // a sideways drag is the page's: the browser must not take it
   const f = [...e.touches].find((t) => t.identifier === swipe.id) || e.touches[0];       // follow the finger that started it
   const dx = f.clientX - swipe.x[0], dy = f.clientY - swipe.y;
   swipe.track.add(f.clientX, f.clientY, e.timeStamp);
@@ -2806,11 +2850,11 @@ document.addEventListener("touchmove", (e) => {
     if (kind === "panelOpen") { swipe.done = true; setPanel(true); return; }
     if (kind) swipe.drag = startDrag(kind, dx);
   }
-  if (swipe.drag) moveDrag(swipe.drag, dx, dy);
+  if (swipe.drag) { if (swipe.mode === "x" && e.cancelable) e.preventDefault(); moveDrag(swipe.drag, dx, dy); }
   else if (swipe.zone === "dialog" && swipe.dlg && swipe.mode === "y" && dy > 0) {
     swipe.dy = dy; swipe.dlg.style.transition = "none"; swipe.dlg.style.transform = `translateY(${dy * 0.8}px)`; swipe.dlg.style.opacity = String(Math.max(0.4, 1 - dy / 500));
   }
-}, { passive: true });
+}, { passive: false });
 function touchDone(e) {
   if (!swipe) return;
   if (swipe.n === 1 && swipe.drag && e?.touches && [...e.touches].some((t) => t.identifier === swipe.id)) return;   // another finger lifted, not the swiping one
@@ -2826,7 +2870,7 @@ function touchDone(e) {
   swipe = null;
 }
 document.addEventListener("touchend", touchDone, { passive: true });
-document.addEventListener("touchcancel", touchDone, { passive: true });
+document.addEventListener("touchcancel", (e) => { if (swipe?.drag) { swipe.drag.cancelled = true; Tel.count(tel, "touchcancel:" + swipe.drag.kind); } touchDone(e); }, { passive: true });
 rowsBox.addEventListener("contextmenu", (e) => { if (state.selecting) e.preventDefault(); });      // the long press already did its job
 // Double tap on the big cover: favourite, with a heart that pops.
 $("npCover").addEventListener("dblclick", () => {
@@ -4133,7 +4177,7 @@ function renderSettings() {
     ? "Songs stay in your Google Drive folder and play from there on every device you sign in on. Adding songs here uploads them to that folder."
     : "Songs are copied into this browser on this device only. Choose Google Drive to have the same library everywhere.";
   $("drivePanel").classList.toggle("hide", !(driveOn || isPc));
-  $("cOrigin").textContent = location.origin; $("cRedirect").textContent = pageAddress(location);
+  $("cOrigin").textContent = location.origin; $("cRedirect").textContent = pageAddress(HOME || location);
   if (isPc) { $("cOrigin").textContent = "https://fahadijaz.github.io"; $("cRedirect").textContent = "https://fahadijaz.github.io/pages/music/"; }
   $("dClient").value = cloud.clientId;
   const hasId = looksLikeClientId(cloud.clientId), signedIn = tokenValid(driveToken), hasFolder = !!cloud.folderId;
@@ -4303,7 +4347,7 @@ async function start() {
   Object.assign(cloud, await settings.get("cloud", {}));
   driveToken = await settings.get("driveToken", null);
   // The page's own sign-in ID (config.json next to it): new devices, like the car, need not type it.
-  site = await fetch("config.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  site = await fetch(new URL("config.json", HOME || location.href), { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
   yt.own = await settings.get("ytKey", ""); yt.key = yt.own || site.youtubeApiKey || ""; yt.log = await settings.get("ytUsage", {});
   habits = await settings.get("listening", {});
   tel = { ...Tel.fresh(), ...(await settings.get("telemetry", {})) }; if (!tel.since) tel.since = Date.now();
@@ -4417,4 +4461,4 @@ async function start() {
     navigator.serviceWorker.register("sw.js").catch(() => { /* offline use is optional */ });
   }
 }
-start().catch((e) => { $("count").textContent = "Could not open the library: " + (e && e.message || e); });
+if (!forwarding) start().catch((e) => { $("count").textContent = "Could not open the library: " + (e && e.message || e); });
