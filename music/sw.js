@@ -1,5 +1,7 @@
 /* Keeps the player usable without internet. Network first, so a new version always wins; the saved copy is the fallback. */
-var CACHE = "music-v32";
+var CACHE = "music-v33";
+/* How long to wait for the network before the saved copy is shown. */
+var NET_WAIT_MS = 3000;
 var FILES = ["./", "app.css", "app.js", "db.js", "tags.js", "library.js", "language.js", "find.js", "lyrics.js", "youtube.js", "wave.js", "playback.js", "motion.js", "select.js", "people.js", "drive.js", "qr.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
@@ -18,7 +20,18 @@ self.addEventListener("fetch", function (e) {
     return;
   }
   if (e.request.method !== "GET" || url.origin !== location.origin) { return; }
-  e.respondWith(fetch(e.request).then(function (r) {
-    var copy = r.clone(); caches.open(CACHE).then(function (c) { c.put(e.request, copy); }); return r;
-  }).catch(function () { return caches.match(e.request, { ignoreSearch: true }); }));
+  // Network first, but a slow or stuck connection (car hotspot, weak signal) must not leave the page white: after NET_WAIT_MS the
+  // saved copy is used, and the fresh one is still saved for next time when it arrives.
+  e.respondWith(new Promise(function (resolve) {
+    var done = false;
+    function give(r) { if (!done && r) { done = true; resolve(r); } }
+    function saved() { return caches.match(e.request, { ignoreSearch: true }); }
+    var timer = setTimeout(function () { saved().then(give); }, NET_WAIT_MS);
+    fetch(e.request).then(function (r) {
+      if (r.ok) { var copy = r.clone(); caches.open(CACHE).then(function (c) { c.put(e.request, copy); }); }
+      clearTimeout(timer); give(r);
+    }, function () {
+      clearTimeout(timer); saved().then(function (c) { give(c || Response.error()); });
+    });
+  }));
 });
