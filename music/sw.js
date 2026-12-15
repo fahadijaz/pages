@@ -1,5 +1,5 @@
 /* Keeps the player usable without internet. Network first, so a new version always wins; the saved copy is the fallback. */
-var CACHE = "music-v35";
+var CACHE = "music-v36";
 /* How long to wait for the network before the saved copy is shown. */
 var NET_WAIT_MS = 3000;
 var FILES = ["./", "app.css", "app.js", "db.js", "tags.js", "library.js", "language.js", "find.js", "lyrics.js", "youtube.js", "wave.js", "playback.js", "motion.js", "select.js", "people.js", "telemetry.js", "drive.js", "qr.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];

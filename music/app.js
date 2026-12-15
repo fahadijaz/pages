@@ -8,7 +8,7 @@ import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey
 import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
-import { failedHelp, embedUrl } from "./find.js";
+import { failedHelp, embedUrl, shazamShare, lookupUrl } from "./find.js";
 import { rankLists, noteUse } from "./playback.js";
 import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
@@ -247,7 +247,7 @@ const drive = {
       const s = { id: f.id, file: f.file, title: m ? m.title : guess.title, artist: m ? m.artist : guess.artist, album: m?.album || "",
                   year: m?.year || "", genre: m?.genre || "", duration: m?.duration || 0, size: f.size, ext: f.name.split(".").pop().toLowerCase(),
                   added: m?.added || f.modified, fav: !!m?.fav, plays: m?.plays || 0, lastPlayed: m?.lastPlayed || 0,
-                  lang: m?.lang || "", indexed: !!m, views: m?.views || 0, uploaded: m?.uploaded || "", source: m?.source || "",
+                  lang: m?.lang || "", indexed: !!m, views: m?.views || 0, viewsChecked: m?.viewsChecked || "", viewsHistory: m?.viewsHistory || [], uploaded: m?.uploaded || "", source: m?.source || "",
                   lufs: typeof m?.lufs === "number" ? m.lufs : null, labels: m?.labels || [] };
       if (m) { s.langs = m.langs || []; s.langSource = m.langSource || ""; }
       const o = this.overlay[f.file];
@@ -608,7 +608,7 @@ function rowFor(song, i) {
   if (song.artist) { const by = document.createElement("span"); by.className = "by"; by.dataset.act = "artist"; by.textContent = song.artist; artist.append(by); }
   else artist.append("Unknown artist");
   if (song.album) artist.append(" · " + song.album);
-  const extra = state.sort === "views" ? (song.views ? views(song.views) + " views" : "views unknown")
+  const extra = state.sort === "views" ? (song.views ? views(song.views) + " views" + (song.viewsChecked ? " · " + monthOf(song.viewsChecked) : "") : "views unknown")
     : state.sort === "uploaded" ? (song.uploaded ? "online since " + dateOf(song.uploaded) : "upload date unknown") : state.sort === "year" ? song.year : "";
   if (extra) artist.append(" · " + extra);
   text.append(title, artist);
@@ -1269,8 +1269,10 @@ function openSongMenu(song) {
   state.menuFor = song.id;
   $("sdTitle").textContent = song.title;
   $("sdInfo").textContent = [song.artist, song.album, song.year, song.genre, (song.langs || []).join(" / "), song.duration ? clock(song.duration) : "",
-                             size(song.size), song.plays ? `played ${song.plays}×` : "", song.views ? `${views(song.views)} views online` : "",
+                             size(song.size), song.plays ? `played ${song.plays}×` : "", song.views ? `${views(song.views)} views online` + (song.viewsChecked ? ` (${dayOf(song.viewsChecked)})` : "") : "",
                              song.uploaded ? `online since ${dateOf(song.uploaded)}` : "", typeof song.lufs === "number" ? `${song.lufs.toFixed(1)} LUFS` : ""].filter(Boolean).join(" · ");
+  const earlier = viewHistoryText(song);
+  $("sdViews").textContent = earlier; $("sdViews").classList.toggle("hide", !earlier);
   $("sdSource").classList.toggle("hide", !song.source);
   $("sdStation").textContent = station.seed === song.id ? "Stop the station" : "Start a station from this song";
   $("sdKind").textContent = kindNow(song) === "long" ? "This is a song, not a long item" : "This is a long item (lecture, podcast)";
@@ -1978,6 +1980,29 @@ async function chartOf(country, name) {
   return songs.length ? songs : topPlayed(await getJson(topPlayedUrl(country, find.topLimit), { jsonp: false }).catch(() => ({})));
 }
 function dateOf(ymd) { const s = String(ymd || ""); return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s; }
+/** "14 Dec 2026" from "2026-12-14" (or "20261214"). */
+function dayOf(iso) {
+  const s = String(iso || "").replace(/-/g, ""); if (s.length !== 8) return String(iso || "");
+  return `${Number(s.slice(6))} ${MONTHS[Number(s.slice(4, 6)) - 1] || ""} ${s.slice(0, 4)}`;
+}
+function monthOf(iso) { const s = String(iso || "").replace(/-/g, ""); return s.length === 8 ? `${MONTHS[Number(s.slice(4, 6)) - 1] || ""} ${s.slice(0, 4)}` : ""; }
+/** Earlier view counts of a song, newest first: "Earlier: 900K on 10 Nov 2026 · 2.1M on 3 Oct 2026 (another video)". */
+function viewHistoryText(song) {
+  const h = (song.viewsHistory || []).filter((x) => Array.isArray(x) && x[1]).slice(-6).reverse();
+  return h.length ? "Earlier: " + h.map(([d, n, url]) => `${views(n)} on ${dayOf(d)}` + (url ? " (another video)" : "")).join(" · ") : "";
+}
+/** A song shared from Shazam: name it (from the shared words, else the catalogue), then offer it as "Artist - Title" to get. */
+async function fromShazam(sz) {
+  let { artist, title } = sz;
+  if (!(artist && title) && sz.appleId) {
+    try { const hit = catalogueSongs(await getJson(lookupUrl(sz.appleId)))[0]; if (hit) ({ artist, title } = hit); } catch (e) { /* offline: keep the link's own words */ }
+  }
+  if (!title) return;                                            // nothing better than the link itself: the PC reads its page
+  $("fLinks").value = artist ? `${artist} - ${title}` : title;
+  const bare = title.replace(/\s*[(\[](?:feat|ft|with)\.?\s[^)\]]*[)\]]/gi, "").trim();      // "Firestone (feat. X)" is the "Firestone" you have
+  if (inLibrary({ artist, title }) || inLibrary({ artist, title: bare })) $("fStatus").textContent = `From Shazam: ${title}${artist ? " · " + artist : ""}. You already have it; press ${$("fLinksGo").textContent} to get it again.`;
+  else $("fStatus").textContent = `From Shazam: ${title}${artist ? " · " + artist : ""}. Press ${$("fLinksGo").textContent} to add it to your library.`;
+}
 function views(n) {
   for (const [d, x] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) if (n >= d) { const v = n / d; return (v < 10 ? v.toFixed(1).replace(".0", "") : Math.floor(v)) + x; }
   return String(n);
@@ -4441,8 +4466,10 @@ async function start() {
   if (viewMemory.scroll) requestAnimationFrame(() => { scroller.scrollTop = viewMemory.scroll; });
   setInterval(liveCheck, source === drive ? LIVE_MS.drive : LIVE_MS.desktop);
   if (sharedLink && (find.canCollect || source === drive)) {
+    const sz = shazamShare(sharedLink);
     $("fLinks").value = sharedLink; find.tab = "links"; $("findDialog").showModal(); renderFind();
     $("fStatus").textContent = "Link received. Choose what to save it as, then press " + $("fLinksGo").textContent + ".";
+    if (sz) fromShazam(sz);
   }
   if (panel.wish === "1" && state.current && !narrow()) setPanel(true, null, false);
   if (source === drive && tokenValid(driveToken)) {           // requests made before Drive was connected

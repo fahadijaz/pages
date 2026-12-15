@@ -104,6 +104,23 @@ export function topPlayed(payload) {
     art: String(r.artworkUrl100 || "").replace(/\/\d+x\d+bb\./, "/200x200bb."), preview: "", duration: 0, link: String(r.url || "") }));
 }
 
+/** A song shared from Shazam ("I used Shazam to discover Song by Artist. https://www.shazam.com/song/1033456598/song"):
+ *  {artist, title, appleId, url}, or null when the text holds no Shazam link. Shazam's /song/<id> number is the Apple Music
+ *  catalogue id, so `lookupUrl(appleId)` names the song exactly when the words are missing; /track/<id> is Shazam's own. */
+export function shazamShare(text) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  const link = (t.match(/https?:\/\/(?:www\.)?shazam\.com\/\S+/i) || [])[0];
+  if (!link) return null;
+  const url = link.replace(/[.,);\]]+$/, ""), words = t.replace(link, " ").replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim();
+  const m = /(?:discover(?:ed)?|found|listening to|heard)\s+(.+)\s+by\s+(.+?)(?:\s+(?:on|with|using)\s+Shazam\b.*)?[.!]?$/i.exec(words) ||
+            /^(.+)\s+by\s+(.+?)[.!]?$/i.exec(words);
+  const song = /shazam\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?song\/(\d+)(?:\/([\w-]+))?/i.exec(url);
+  const strip = (x) => x.trim().replace(/^["'“”]+|["'“”.!]+$/g, "");
+  return { artist: m ? strip(m[2]) : "", title: m ? strip(m[1]) : song && song[2] ? song[2].replace(/-/g, " ") : "", appleId: song ? song[1] : "", url };
+}
+/** Address that looks up one catalogue song by its id. */
+export const lookupUrl = (id) => `https://itunes.apple.com/lookup?id=${encodeURIComponent(String(id).replace(/\D/g, ""))}&entity=song`;
+
 /** Label for a request's state. */
 export function stateLabel(r) {
   if (r.state === "downloading") return r.pct === null || r.pct === undefined ? "Downloading…" : `Downloading ${Math.round(r.pct)} %`;

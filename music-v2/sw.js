@@ -1,6 +1,6 @@
 /* The calmer look (Hum). Same worker as ../music/sw.js, with this folder's files and the shared player code from ../music/.
    Keeps the player usable without internet. Network first, so a new version always wins; the saved copy is the fallback. */
-var CACHE = "hum-v2";
+var CACHE = "hum-v3";
 /* How long to wait for the network before the saved copy is shown. */
 var NET_WAIT_MS = 3000;
 var FILES = ["./", "v2.css", "icon.svg", "manifest.webmanifest", "icon-192.png", "icon-512.png", "../music/app.css", "../music/app.js", "../music/db.js", "../music/tags.js", "../music/library.js", "../music/language.js", "../music/find.js", "../music/lyrics.js", "../music/youtube.js", "../music/wave.js", "../music/playback.js", "../music/motion.js", "../music/select.js", "../music/people.js", "../music/telemetry.js", "../music/drive.js", "../music/qr.js"];

@@ -1,6 +1,6 @@
 // Run: node music/dev/test_find.mjs   (same samples as the desktop collector's tests)
 import assert from "node:assert/strict";
-import { mergeCharts, placeName, REGIONS, topPlayed, topPlayedUrl, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
+import { shazamShare, lookupUrl, mergeCharts, placeName, REGIONS, topPlayed, topPlayedUrl, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
 
 const url = catalogueUrl(" kygo ", "artist", "NO", 500);
 assert.ok(url.includes("term=kygo") && url.includes("attribute=artistTerm") && url.includes("country=no") && url.includes("limit=200"));
@@ -45,3 +45,13 @@ assert.ok(isActive({ state: "queued" }) && !isActive({ state: "done" }));
   assert.equal(embedUrl("https://music.apple.com/x"), ""); assert.equal(embedUrl(""), "");
 }
 console.log("find: all checks passed");
+
+// A song shared from Shazam: the shared words name it; a /song/ link alone still gives the catalogue id and its title words.
+assert.deepEqual(shazamShare("I used Shazam to discover Stand By Me by Ben E. King. https://www.shazam.com/song/1440841224/stand-by-me"),
+  { artist: "Ben E. King", title: "Stand By Me", appleId: "1440841224", url: "https://www.shazam.com/song/1440841224/stand-by-me" });
+assert.deepEqual(shazamShare("https://www.shazam.com/song/1033456598/firestone-feat-conrad-sewell."),
+  { artist: "", title: "firestone feat conrad sewell", appleId: "1033456598", url: "https://www.shazam.com/song/1033456598/firestone-feat-conrad-sewell" });
+assert.equal(shazamShare("https://www.shazam.com/track/300974231").appleId, "");
+assert.equal(shazamShare("https://youtu.be/abc"), null);
+assert.equal(lookupUrl("12a3"), "https://itunes.apple.com/lookup?id=123&entity=song");
+console.log("find: shazam share checks passed");
