@@ -1,4 +1,4 @@
-// Run: node music/dev/test_drive.mjs
+// Run: node web/player/dev/test_drive.mjs
 import assert from "node:assert/strict";
 import { explainDriveError, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup,
          folderPaths, songFiles, quote, Drive, SCOPE } from "../drive.js";

@@ -1,4 +1,4 @@
-// Run: node music/dev/test_find.mjs   (same samples as the desktop collector's tests)
+// Run: node web/player/dev/test_find.mjs   (same samples as the desktop collector's tests)
 import assert from "node:assert/strict";
 import { shazamShare, lookupUrl, mergeCharts, placeName, REGIONS, topPlayed, topPlayedUrl, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive } from "../find.js";
 

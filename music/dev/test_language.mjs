@@ -1,4 +1,4 @@
-// Run: node music/dev/test_language.mjs   (same cases as the desktop collector's language tests)
+// Run: node web/player/dev/test_language.mjs   (same cases as the desktop collector's language tests)
 import assert from "node:assert/strict";
 import { classify, scriptLanguage, guessFromWords, buildProfile, splitArtists, colorFor } from "../language.js";
 

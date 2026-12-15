@@ -1,5 +1,9 @@
 # music
 
+**This folder is the player's only source.** The Pages site (`fahadijaz.github.io/pages/music/`) serves a copy made by
+`python tools/publish_pages.py <pages checkout>` from the ShazamDownloader repository; edit here, never in the copy.
+The script also checks the second page (`music-v2/`) for every element the code needs and raises its cache name.
+
 A music player that runs in any modern browser (phone, computer, car screen). Songs are copied into the browser's own storage, so they play without internet. Nothing is uploaded anywhere.
 
 | File | What it does |
@@ -16,7 +20,7 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `wave.js` | The big player's seek bar: loudness bars from audio samples, a drawn pattern until they are known, packing for storage, bar positions and the time a drag leads to. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
-| `dev/` | Checks run with Node: `node music/dev/test_library.mjs`, `node music/dev/test_language.mjs`, `node music/dev/test_find.mjs`, `node music/dev/test_drive.mjs` and `node music/dev/test_tags.mjs <folder of sample files>`. |
+| `dev/` | Checks run with Node, one file per module: `node web/player/dev/test_library.mjs` and so on. `test_tags.mjs` makes its own sample files with ffmpeg. `python -m pytest` runs them all when Node is installed (`tests/test_player_page.py`). |
 
 ## Using it
 

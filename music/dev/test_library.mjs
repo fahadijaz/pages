@@ -1,4 +1,4 @@
-// Run: node music/dev/test_library.mjs
+// Run: node web/player/dev/test_library.mjs
 import assert from "node:assert/strict";
 import { groupKeys, NO_LABEL, stationFrom, likeness, listenEvent, shuffleWeight, weightedPick, listeningSummary, groupsOf, groupKey, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, byArtist, m3u, playlists, listsFromFiles, listsToFiles } from "../library.js";
 

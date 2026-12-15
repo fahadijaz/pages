@@ -1,9 +1,39 @@
-// Run: node music/dev/test_tags.mjs <folder with a.mp3 b.mp3 c.m4a d.flac made by ffmpeg>
-import { readFileSync } from "node:fs";
+// Run: node web/player/dev/test_tags.mjs [folder with a.mp3 b.mp3 c.m4a d.flac]
+// Without a folder the sample files are made with ffmpeg in a temporary folder; without ffmpeg the file checks are skipped.
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { readTags, fromFileName } from "../tags.js";
 
-const dir = process.argv[2];
+/** Makes the sample files: a.mp3 (ID3v2.4) and b.mp3 (ID3v2.3) with the same tags, an M4A and a FLAC, each with a JPEG cover. */
+function makeSamples() {
+  const dir = mkdtempSync(join(tmpdir(), "tags-"));
+  const ff = (...args) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { cwd: dir });
+  ff("-f", "lavfi", "-i", "color=c=teal:s=64x64", "-frames:v", "1", "cover.jpg");
+  const tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=1"];
+  const withCover = ["-i", "cover.jpg", "-map", "0:a", "-map", "1:v", "-c:v", "mjpeg", "-disposition:v", "attached_pic"];
+  const meta = (o) => Object.entries(o).flatMap(([k, v]) => ["-metadata", `${k}=${v}`]);
+  const nordic = meta({ title: "Blå Øyne ñ", artist: "Åse Test", album: "Album Én", date: "2019", genre: "Pop" });
+  ff(...tone, ...withCover, "-c:a", "libmp3lame", "-id3v2_version", "4", ...nordic, "a.mp3");
+  ff(...tone, ...withCover, "-c:a", "libmp3lame", "-id3v2_version", "3", ...nordic, "b.mp3");
+  ff(...tone, ...withCover, "-c:a", "aac", ...meta({ title: "M4A Title", artist: "M4A Artist", album: "M4A Album", date: "2021" }), "c.m4a");
+  ff(...tone, ...withCover, "-c:a", "flac", ...meta({ title: "Flac Title", artist: "Flac Artist", album: "Flac Album", date: "2020" }), "d.flac");
+  ff(...tone, "-map_metadata", "-1", "-id3v2_version", "0", "-c:a", "libmp3lame", "Plain Song - Some Artist.mp3");
+  return dir;
+}
+
+let dir = process.argv[2], made = false;
+if (!dir) {
+  try { dir = makeSamples(); made = true; } catch (e) { dir = ""; }
+}
+if (!dir) {
+  assert.deepEqual(fromFileName("Firestone - Kygo.mp3"), { title: "Firestone", artist: "Kygo" });
+  console.log("tags: ffmpeg not found, file checks skipped");
+  process.exit(0);
+}
+process.on("exit", () => { if (made) rmSync(dir, { recursive: true, force: true }); });
 const blob = (n) => new Blob([readFileSync(`${dir}/${n}`)]);
 for (const n of ["a.mp3", "b.mp3"]) {
   const t = await readTags(blob(n));
