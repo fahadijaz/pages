@@ -3,18 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Hum</title>
+<title>TAPE</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0e0f12">
+<meta name="application-name" content="TAPE">
+<meta name="apple-mobile-web-app-title" content="TAPE">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="../music/app.css">
 <link rel="stylesheet" href="v2.css">
 <!-- The same player as ../music/, with a calmer look. Its sign-in, settings and songs are shared with that page. -->
-<script>window.PLAYER_HOME = "../music/";
+<script>window.PLAYER_HOME = "../music/"; window.PLAYER_NAME = "TAPE";
 try { var t = localStorage.getItem("theme"), z = localStorage.getItem("size"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   if (z === "compact" || z === "large") document.documentElement.dataset.size = z; } catch (e) {}
-document.documentElement.dataset.ui = "v2";</script>
+document.documentElement.dataset.ui = "v2";
+try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right"); } catch (e) {}</script>
 </head>
 <body>
 <a class="skip" href="#scroller">Skip to the songs</a>
@@ -22,6 +25,8 @@ document.documentElement.dataset.ui = "v2";</script>
   <div class="bar v2Top">
     <h1 id="v2Title">Library</h1>
     <div class="v2Actions">
+      <button id="v2SearchBtn" class="icon" aria-label="Search" aria-expanded="false" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      <button id="voiceBtn" class="icon hide" aria-label="Say what to play" aria-pressed="false" title="Say what to play: “play …”, “next”, “pause”"></button>
       <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
       <button id="add" class="primary" aria-label="Add songs"><span class="plus" aria-hidden="true">＋</span><span class="words" id="addWords">Add songs</span></button>
       <button id="settings" class="icon hide" aria-label="Settings" title="Settings"></button>
@@ -88,6 +93,7 @@ document.documentElement.dataset.ui = "v2";</script>
 
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
+<div id="handoffBar" class="hide" role="status"><span id="handoffText"></span><button id="handoffGo" class="primary">Continue here</button><button id="handoffNo" class="icon" aria-label="Not now" title="Not now">✕</button></div>
 <div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
   <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
@@ -107,6 +113,7 @@ document.documentElement.dataset.ui = "v2";</script>
   <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
   <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the song: drag left or right" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
   <div id="scrubTime" aria-hidden="true"></div>
+  <div id="v2Times" aria-hidden="true"><span id="v2At">0:00</span><span id="v2Left"></span></div>
   <div class="now">
     <button id="npExpand" class="icon" aria-label="Open the big player" title="Open the big player"></button>
     <img id="npCover" alt="" hidden>
@@ -122,6 +129,7 @@ document.documentElement.dataset.ui = "v2";</script>
     <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
     <button id="speedBtn" class="speed" aria-label="Playback speed" title="Playback speed">1×</button>
     <button id="npStation" class="icon" aria-label="Start a station from this song" title="Station: songs like this one"></button>
+    <button id="v2NpMore" class="icon" aria-label="More: shuffle, repeat, add to a playlist, volume" aria-expanded="false" title="More"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
   </div>
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
@@ -725,5 +733,6 @@ document.documentElement.dataset.ui = "v2";</script>
 <audio id="audio" preload="auto"></audio>
 <script src="qr.js"></script>
 <script type="module" src="../music/app.js"></script>
+<script src="v2.js" defer></script>
 </body>
 </html>

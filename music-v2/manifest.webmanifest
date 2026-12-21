@@ -1,7 +1,7 @@
 {
-  "name": "Hum",
-  "short_name": "Hum",
-  "description": "Your music from your PC or Google Drive, on phone, car and computer.",
+  "name": "TAPE",
+  "short_name": "TAPE",
+  "description": "Tagged And Played Everywhere: your music from your PC or Google Drive, on phone, car and computer.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

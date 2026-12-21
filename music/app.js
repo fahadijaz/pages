@@ -21,7 +21,9 @@ import { groupKey, fold, listenEvent, shuffleWeight, listeningSummary, SKIP_BEFO
 import { LANGUAGE_CHARTS } from "./find.js";
 import { REGIONS, placeName, mergeCharts, topPlayed, topPlayedUrl, SEARCH_KINDS, COUNTRIES, catalogueUrl, topUrl, catalogueSongs, topSongs, stateLabel, isActive, getJson } from "./find.js";
 import { lrclibUrls, fromLrclib, lyricIndex } from "./lyrics.js";
-import { Drive, PLAYER_DIR, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
+import { parseCommand, songsNamed, songsSince, spanWords } from "./voice.js";
+import { NOW_DIR, NOTE_EVERY_MS, LOOK_EVERY_MS, STALE_MS, nowNote, noteToOffer, offerText, startAt } from "./handoff.js";
+import { Drive, PLAYER_DIR, quote, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
 let ROW = 64;                   // px, read from --row in app.css (it depends on the device and the Size setting)
@@ -64,6 +66,7 @@ const ICON = {
   expand: "M12 8l6 6-1.4 1.4L12 10.8l-4.6 4.6L6 14z",
   collapse: "M12 16l-6-6 1.4-1.4L12 13.2l4.6-4.6L18 10z",
   swap: "M6.4 7H20v2H6.4l2.3 2.3-1.4 1.4L2.6 8l4.7-4.7 1.4 1.4zM17.6 17H4v-2h13.6l-2.3-2.3 1.4-1.4 4.7 4.7-4.7 4.7-1.4-1.4z",
+  mic: "M12 14a3 3 0 003-3V6a3 3 0 00-6 0v5a3 3 0 003 3zm-7-3h2a5 5 0 0010 0h2a7 7 0 01-6 6.9V21h-2v-3.1A7 7 0 015 11z",
   find: "M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4L11 12.2zM4 18h16v3H4z",
 };
 /** Tabs (WAI-ARIA tabs pattern): aria-selected, one tab in the Tab order, arrow keys, Home and End move between tabs. */
@@ -1736,6 +1739,107 @@ $("play").onclick = togglePlay;
 $("next").onclick = () => goNext(true);
 $("prev").onclick = goPrevious;
 $("shuffle").onclick = () => { toggleShuffle(); toast(state.shuffle ? "Shuffle on" : "Shuffle off"); };
+
+// ---------- spoken commands: press the microphone and say "play …", "next", "pause", "play something I tagged last week" ----------
+// The browser turns speech into words (Chrome, Edge and Safari do; where it cannot, the button is not shown). voice.js decides what the words mean.
+const Hearing = window.SpeechRecognition || window.webkitSpeechRecognition;
+const voice = { on: null };
+/** Play these songs in this order (shuffled when asked), starting with the first. */
+function playThese(songs, shuffled) {
+  if (!!state.shuffle !== !!shuffled) toggleShuffle();
+  state.order = songs.map((s) => s.id); state.played.clear();
+  playSong(songs[shuffled ? Math.floor(Math.random() * songs.length) : 0].id);
+}
+/** Carry out what was heard; says what it did, or that it did not understand. */
+function obey(heard) {
+  const cmd = parseCommand(heard), all = state.all.filter((s) => kindNow(s) !== "long");     // talks and mixes are not what "play something" means
+  if (cmd.do === "next") goNext(true);
+  else if (cmd.do === "previous") goPrevious();
+  else if (cmd.do === "pause") { if (!player.paused) togglePlay(); }
+  else if (cmd.do === "resume") { if (player.paused) { if (state.current) togglePlay(); else if (all.length) playThese(all, true); } }
+  else if (cmd.do === "favourite") { const s = state.byId.get(state.current); if (s && !s.fav) toggleFav(s); toast(s ? `Favourite: ${s.title}` : "Nothing is playing"); }
+  else if (cmd.do === "lyrics") setLyricsOpen(true);
+  else if (cmd.do === "shuffle") { if (all.length) playThese(all, true); toast(all.length ? "Shuffling everything" : "No songs yet"); }
+  else if (cmd.do === "favourites") { const favs = all.filter((s) => s.fav); if (favs.length) playThese(favs, true); toast(favs.length ? `Playing ${favs.length} favourites` : "No favourites yet"); }
+  else if (cmd.do === "recent") {
+    const fresh = songsSince(all, cmd.days);
+    if (fresh.length) playThese(fresh, false);
+    toast(fresh.length ? `Playing ${fresh.length} ${fresh.length === 1 ? "song" : "songs"} added ${spanWords(cmd.days)}` : `Nothing was added ${spanWords(cmd.days)}`);
+  } else if (cmd.do === "play") {
+    const found = songsNamed(all, cmd.query);
+    if (found.length) playThese(found, false);
+    toast(found.length ? `Playing ${found[0].title}${found.length > 1 ? ` and ${found.length - 1} more` : ""}` : `Not in the library: “${cmd.query}”`);
+  } else toast(heard ? `Heard “${heard}”. Try “play …”, “next”, “pause” or “play something I tagged last week”.` : "Did not hear anything");
+  return cmd;
+}
+window.playerObey = obey;                                   // for the browser checks: the words without a microphone
+function setListening(on) { $("voiceBtn").setAttribute("aria-pressed", String(on)); $("voiceBtn").classList.toggle("listening", on); }
+function hear() {
+  if (voice.on) { voice.on.abort(); return; }
+  const ear = new Hearing(); let heard = "";
+  ear.lang = /^en/i.test(navigator.language || "") ? navigator.language : "en-US";      // the commands are English; names are matched without accents
+  ear.interimResults = false; ear.maxAlternatives = 1;
+  ear.onresult = (e) => { heard = e.results[0][0].transcript; };
+  ear.onerror = (e) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("The microphone is not allowed for this page"); else if (e.error === "network") toast("Spoken commands need an internet connection"); };
+  ear.onend = () => { voice.on = null; setListening(false); if (heard) obey(heard); };
+  voice.on = ear; setListening(true); toast("Listening… say “play …”, “next” or “pause”");
+  try { ear.start(); } catch (e) { voice.on = null; setListening(false); }
+}
+
+// ---------- one song, several screens: this device notes what it plays in the shared folder; another can carry on from there ----------
+// Google Drive library only (phone, car, tablet). handoff.js holds the rules; here are the file, the bar and the button.
+const hand = { fileId: "", dirId: "", offer: null, dismissed: 0, timer: 0, busy: false };
+const sharesFolder = () => source !== desktop && source !== local && tokenValid(driveToken) && !!drive.playerId && !!deviceId;
+async function nowFolder(d) { if (!hand.dirId) hand.dirId = await d.folder(drive.playerId, NOW_DIR); return hand.dirId; }
+/** Write this device's note (what plays, where, what follows). Quietly: a failed write is retried with the next one. */
+async function leaveNote() {
+  const song = state.byId.get(state.current);
+  if (!song || !sharesFolder() || hand.busy) return;
+  hand.busy = true;
+  try {
+    const i = state.order.indexOf(song.id), after = [...state.upNext, ...(i >= 0 ? state.order.slice(i + 1) : [])].map((id) => habitKey(state.byId.get(id))).filter(Boolean);
+    const note = nowNote({ id: deviceId, name: deviceName }, song, habitKey(song), player.currentTime, !player.paused, after);
+    const d = await api();
+    if (!hand.fileId) hand.fileId = await settings.get("nowFile", "");
+    hand.fileId = await d.put(await nowFolder(d), deviceId + ".json", JSON.stringify(note), "application/json", hand.fileId);
+    await settings.set("nowFile", hand.fileId);
+  } catch (e) { hand.fileId = ""; } finally { hand.busy = false; }
+}
+function noteSoon() { clearTimeout(hand.timer); hand.timer = setTimeout(leaveNote, 1500); }       // play, pause and a jump come in bursts
+player.addEventListener("play", noteSoon); player.addEventListener("pause", noteSoon); player.addEventListener("seeked", noteSoon);
+setInterval(() => { if (!player.paused) leaveNote(); }, NOTE_EVERY_MS);
+function showOffer(note) {
+  hand.offer = note;
+  $("handoffBar").classList.toggle("hide", !note);
+  if (note) $("handoffText").textContent = offerText(note);
+}
+window.playerOffer = showOffer;                             // for the browser checks: an offer without Google Drive
+/** Look for what the other devices play; offer the newest, unless something plays here. */
+async function lookForOthers() {
+  if (!sharesFolder() || document.hidden || !player.paused) { if (!player.paused) showOffer(null); return; }
+  try {
+    const d = await api(), dir = await nowFolder(d), since = Date.now() - STALE_MS;
+    const files = (await d.list(`${quote(dir)} in parents and trashed = false`, "id,name,modifiedTime"))
+      .filter((f) => f.name !== deviceId + ".json" && Date.parse(f.modifiedTime) > since).sort((a, b) => Date.parse(b.modifiedTime) - Date.parse(a.modifiedTime)).slice(0, 4);
+    const notes = await Promise.all(files.map((f) => d.json(f.id).catch(() => null)));
+    if (player.paused) showOffer(noteToOffer(notes, deviceId, Date.now(), hand.dismissed));
+  } catch (e) { /* next time */ }
+}
+setInterval(lookForOthers, LOOK_EVERY_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) lookForOthers(); });
+player.addEventListener("play", () => showOffer(null));
+$("handoffNo").onclick = () => { if (hand.offer) { hand.dismissed = hand.offer.at; settings.set("nowDismissed", hand.dismissed); } showOffer(null); };
+$("handoffGo").onclick = () => {
+  const note = hand.offer; if (!note) return;
+  const byKey = new Map(state.all.map((s) => [habitKey(s), s])), song = state.byId.get(note.id) || byKey.get(note.key);
+  showOffer(null);
+  if (!song) { toast(`${note.title} is not on this device`); return; }
+  const after = (note.next || []).map((k) => byKey.get(k)).filter(Boolean).map((s) => s.id);
+  if (state.shuffle) toggleShuffle();
+  state.order = [song.id, ...after.filter((id) => id !== song.id)]; state.upNext = []; state.played.clear();
+  playSong(song.id, startAt(note));
+};
+$("voiceBtn").innerHTML = svg("mic"); $("voiceBtn").classList.toggle("hide", !Hearing); $("voiceBtn").onclick = hear;
 $("repeat").onclick = () => { state.repeat = { off: "all", all: "one", one: "off" }[state.repeat]; settings.set("repeat", state.repeat); setModeIcons(); toast($("repeat").title); };
 if ("mediaSession" in navigator) {
   const set = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch (e) { /* not supported here */ } };
@@ -2596,6 +2700,8 @@ const panel = { open: false, side: "left", wish: null };       // wish: "1" open
 try { panel.side = localStorage.getItem("npSide") === "right" ? "right" : "left"; panel.wish = localStorage.getItem("npOpen"); } catch (e) { /* defaults */ }
 const narrow = () => matchMedia("(max-width: 900px)").matches;
 const touchy = () => matchMedia("(pointer: coarse)").matches || !!document.documentElement.dataset.touch;
+/** The calmer second page (its own markup and look over this code): a narrow player panel beside the covers, and a quieter sound wave. */
+const CALM_UI = document.documentElement.dataset.ui === "v2";
 const carLike = () => document.documentElement.dataset.size === "large" || (touchy() && matchMedia("(min-width: 1000px)").matches);
 /** Where the big player comes from and leaves to: below on narrow screens, its own side on wide ones. */
 const panelAway = () => (narrow() ? "translateY(100%)" : `translateX(${panel.side === "left" ? "-100%" : "100%"})`);
@@ -2623,10 +2729,10 @@ function setPanel(open, side, remember = true) {
   $("npExpand").setAttribute("aria-expanded", String(open));
   if (open) { waveLoop(); const song = state.byId.get(state.current); if (song && wave.key !== habitKey(song)) loadWave(song); }
 }
-/** When a song starts: the big player opens by itself on car-sized screens (unless it was closed, or tiles are shown). */
+/** When a song starts: the big player opens by itself on car-sized screens (unless it was closed, or tiles are shown beside the half-screen player). */
 function panelOnPlay() {
   if (panel.open || narrow()) return;
-  if (panel.wish === "1" || (panel.wish === null && carLike() && state.layout !== "grid")) setPanel(true, null, false);
+  if (panel.wish === "1" || (panel.wish === null && carLike() && (CALM_UI || state.layout !== "grid"))) setPanel(true, null, false);
 }
 $("npExpand").innerHTML = svg("expand"); $("npClose").innerHTML = svg("collapse"); $("npSwap").innerHTML = svg("swap");
 $("npExpand").onclick = () => setPanel(true);
@@ -2937,7 +3043,14 @@ function drawWave() {
   const d = player.duration > 0 && isFinite(player.duration) ? player.duration : 0;
   const t = wave.drag ? wave.drag.time : seekWish !== null ? seekWish * d : player.currentTime || 0, prog = d ? t / d : 0;
   const lay = waveLayout(prog, W), base = H * 0.68, accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#f50";
-  for (let i = lay.first; i <= lay.last; i++) {
+  if (CALM_UI) {                                          // round bars around the middle line; what is still to come stays dim
+    for (let i = lay.first; i <= lay.last; i++) {
+      const v = Math.max(0.12, wave.peaks[i] || 0) * H, played = i < prog * WAVE_BARS;
+      g.globalAlpha = played ? 1 : 0.3; g.fillStyle = played ? accent : "#fff";
+      g.beginPath(); g.roundRect(lay.x(i), (H - v) / 2, BAR, v, BAR / 2); g.fill();
+    }
+    g.globalAlpha = 1;
+  } else for (let i = lay.first; i <= lay.last; i++) {
     const x = lay.x(i), v = Math.max(0.06, wave.peaks[i] || 0), played = i < prog * WAVE_BARS;
     g.globalAlpha = played ? 1 : 0.8; g.fillStyle = played ? accent : "#fff"; g.fillRect(x, base - v * base, BAR, v * base);
     g.globalAlpha = played ? 0.45 : 0.3; g.fillRect(x, base + 2, BAR, v * (H - base - 2));          // the lighter mirror below the line
@@ -3001,7 +3114,7 @@ async function restoreView() {
   state.language = viewMemory.language || ""; state.favOnly = viewMemory.favOnly === true ? "all" : typeof viewMemory.favOnly === "string" ? viewMemory.favOnly : "";
   state.kind = viewMemory.kind === "long" ? "long" : "song";
   state.artist = viewMemory.artist || ""; state.playlistId = viewMemory.playlistId || "";
-  state.layout = viewMemory.layout === "grid" ? "grid" : "list"; state.groupBy = viewMemory.groupBy || ""; state.group = viewMemory.group ?? null;
+  state.layout = viewMemory.layout === "grid" || (!viewMemory.layout && CALM_UI && carLike()) ? "grid" : "list"; state.groupBy = viewMemory.groupBy || ""; state.group = viewMemory.group ?? null;
   setModeIcons();
 }
 function saveView() {
@@ -3075,7 +3188,7 @@ function showMode() {
   const [icon, ...words] = label.split(" ");
   $("modeChip").innerHTML = svg("gear"); const i = document.createElement("span"); i.textContent = icon; const w = document.createElement("span"); w.className = "words"; w.textContent = " " + words.join(" ");
   $("modeChip").append(i, w); $("modeChip").title = "Settings · " + tip; $("modeChip").setAttribute("aria-label", "Settings. " + tip);
-  document.title = (source === desktop ? "Music · PC" : "Music");
+  document.title = (source === desktop ? "Music · PC" : window.PLAYER_NAME || "Music");      // a second page gives its own name
 }
 $("modeChip").onclick = () => openSettings();
 
@@ -4481,6 +4594,7 @@ async function start() {
   }
   const last = await settings.get(KEY.last, null);
   if (last && state.byId.has(last.id)) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }
+  hand.dismissed = await settings.get("nowDismissed", 0) || 0; lookForOthers();       // is another screen playing? offer to carry on here
   state.upNext = (viewMemory.upNext || []).filter((id) => state.byId.has(id)); updateQueueBadge();
   if (viewMemory.lyrics && state.current) setLyricsOpen(true);
   pollRequests();

@@ -894,3 +894,12 @@ dialog::-webkit-scrollbar-thumb, .flist::-webkit-scrollbar-thumb, .qkList::-webk
 /* phones: the queue button stays in the player bar (the big player opens from the cover, or by swiping the bar up) */
 body:not(.np) #queueBtn { display: inline-flex !important; }
 @media (max-width: 479px) { body:not(.np) #npExpand { display: none !important; } }
+/* the microphone while it listens */
+#voiceBtn.listening { color: var(--accent); animation: listening 1.1s ease-in-out infinite; }
+@keyframes listening { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent); } }
+@media (prefers-reduced-motion: reduce) { #voiceBtn.listening { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
+/* another device is playing: carry on here */
+#handoffBar { flex: none; display: flex; gap: 10px; align-items: center; margin: 0 8px 6px; padding: 8px 8px 8px var(--pad); background: var(--card); border: 1px solid var(--line); border-radius: var(--r); font-size: var(--fs-s); }
+#handoffBar.hide { display: none; }
+#handoffText { flex: 1; min-width: 0; }
+#handoffBar button { flex: none; min-height: var(--ctl-s); }

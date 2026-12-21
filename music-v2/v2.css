@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Hum: the calmer look. Loaded after ../music/app.css; changes only how the same player looks.
+   TAPE (Tagged And Played Everywhere): the calmer look. Loaded after ../music/app.css; changes only how the same player looks.
    Fewer things at once: title, search, tabs, then the list; everything else under ⋯, in the song menu, or in the big player.
    ========================================================================== */
 :root[data-ui="v2"] { --v2-pill: 34px; --v2-round: 44px; --v2-mini: 64px; --v2-gap: 12px; --r-row: 14px; --pad: 20px; }
@@ -92,3 +92,117 @@
 [data-ui="v2"] header { position: relative; z-index: 9; }
 [data-ui="v2"] .v2Top { justify-content: flex-start; }
 [data-ui="v2"] #v2Title { margin-right: auto !important; }
+
+/* ==========================================================================
+   The big player (design of 2026-12-14): cover, name, heart, the sound wave with two times, three round controls,
+   and one quiet row: lyrics, speed, station, up next, ⋯. The rest (shuffle, repeat, add, volume, 5-second steps) is under ⋯.
+   ========================================================================== */
+[data-ui="v2"] #v2Times, [data-ui="v2"] #v2NpMore, [data-ui="v2"] #v2SearchBtn { display: none; }
+[data-ui="v2"] body.np footer { background: #141110; --accent: #2bd4b4; --fav: #ff5c7a; --dim: rgba(255, 255, 255, .62);
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto auto auto auto; gap: clamp(6px, 1.5vh, 14px) 0;
+  padding: max(8px, env(safe-area-inset-top)) clamp(20px, 6vw, 28px) max(16px, env(safe-area-inset-bottom)); }
+[data-ui="v2"] body.np footer::before { opacity: .28; }
+/* top: a handle that closes the player (also: swipe down) */
+[data-ui="v2"] body.np .sideHead { justify-content: center; min-height: 28px; }
+[data-ui="v2"] body.np .sideHead > span { display: none; }
+[data-ui="v2"] body.np #npClose { width: 88px; min-width: 88px; height: 28px; min-height: 28px; background: none; }
+[data-ui="v2"] body.np #npClose svg { display: none; }
+[data-ui="v2"] body.np #npClose::before { content: ""; width: 40px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .34); }
+[data-ui="v2"] body.np #npSwap { display: none; }
+[data-ui="v2"] body.np #npCover { border-radius: 24px; box-shadow: 0 14px 40px rgba(0, 0, 0, .4); }
+/* name and heart */
+[data-ui="v2"] body.np #npJump { grid-row: 3; grid-column: 1 / 26; }
+[data-ui="v2"] body.np #npTitle { font-size: clamp(22px, 6vw, 28px); font-weight: 700; letter-spacing: -.01em; }
+[data-ui="v2"] body.np #npArtist { font-size: clamp(15px, 4.2vw, 18px); color: var(--dim); margin-top: 2px; }
+[data-ui="v2"] body.np #npTimeS { display: none; }
+[data-ui="v2"] body.np #npFav { grid-row: 3; grid-column: 26 / 31; justify-self: end; }
+[data-ui="v2"] body.np #npFav[aria-pressed="true"] { color: var(--fav); }
+/* wave and times */
+[data-ui="v2"] body.np #wave { grid-row: 4; height: clamp(44px, 8vh, 64px); }
+[data-ui="v2"] body.np #v2Times { grid-row: 5; grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 12.5px; color: var(--dim);
+  font-variant-numeric: tabular-nums; margin-top: -4px; }
+/* previous, play, next; the 5-second steps come with ⋯ */
+[data-ui="v2"] body.np .controls > #prev { grid-row: 6; grid-column: 1 / 11; } [data-ui="v2"] body.np .controls > #play { grid-row: 6; grid-column: 11 / 21; }
+[data-ui="v2"] body.np .controls > #next { grid-row: 6; grid-column: 21 / 31; }
+[data-ui="v2"] body.np .controls .icon.main { width: 80px; min-width: 80px; height: 80px; background: #f6f3ef; color: #141110; margin: clamp(2px, 1.4vh, 14px) 0; }
+[data-ui="v2"] body.np .controls > #back5, [data-ui="v2"] body.np .controls > #fwd5 { display: none; }
+/* the quiet row */
+[data-ui="v2"] body.np #lyricsBtn { grid-row: 7; grid-column: 1 / 7; } [data-ui="v2"] body.np #speedBtn { grid-row: 7; grid-column: 7 / 13; justify-self: center; background: none; font-weight: 700; }
+[data-ui="v2"] body.np #npStation { grid-row: 7; grid-column: 13 / 19; } [data-ui="v2"] body.np #queueBtn { grid-row: 7; grid-column: 19 / 25; }
+[data-ui="v2"] body.np #v2NpMore { grid-row: 7; grid-column: 25 / 31; display: inline-grid; place-items: center; justify-self: center; }
+[data-ui="v2"] body.np #v2NpMore svg { fill: currentColor; }
+[data-ui="v2"] body.np #lyricsBtn, [data-ui="v2"] body.np #speedBtn, [data-ui="v2"] body.np #npStation, [data-ui="v2"] body.np #queueBtn, [data-ui="v2"] body.np #v2NpMore { color: var(--dim); }
+[data-ui="v2"] body.np #lyricsBtn[aria-pressed="true"], [data-ui="v2"] body.np #v2NpMore[aria-expanded="true"] { color: var(--txt); }
+/* under ⋯ */
+[data-ui="v2"] body.np .controls > #shuffle, [data-ui="v2"] body.np #npAdd, [data-ui="v2"] body.np .controls > #repeat, [data-ui="v2"] body.np .controls .volume { display: none; }
+[data-ui="v2"] body.np footer.more .controls > #shuffle { display: inline-flex; grid-row: 8; grid-column: 1 / 7; }
+[data-ui="v2"] body.np footer.more .controls > #back5 { display: inline-flex; grid-row: 8; grid-column: 7 / 13; }
+[data-ui="v2"] body.np footer.more #npAdd { display: inline-flex; grid-row: 8; grid-column: 13 / 19; }
+[data-ui="v2"] body.np footer.more .controls > #fwd5 { display: inline-flex; grid-row: 8; grid-column: 19 / 25; }
+[data-ui="v2"] body.np footer.more .controls > #repeat { display: inline-flex; grid-row: 8; grid-column: 25 / 31; }
+[data-ui="v2"] body.np footer.more .controls .volume { display: flex; grid-row: 9; }
+
+/* ==========================================================================
+   Lyrics: large, calm, the sung line bright. In the car they fill the screen beside the cover.
+   ========================================================================== */
+[data-ui="v2"] #lyricsPanel { padding: 8px 24px 40vh; text-align: start; }
+[data-ui="v2"] #lyrLines p { font-size: clamp(22px, 5.4vw, 30px); font-weight: 700; line-height: 1.3; padding: 8px 6px; color: color-mix(in srgb, var(--txt) 34%, transparent); }
+[data-ui="v2"] #lyrLines p.cur { font-size: clamp(22px, 5.4vw, 30px); color: var(--txt); }
+[data-ui="v2"] #lyrLines.plain p { font-size: clamp(18px, 4.6vw, 24px); font-weight: 600; color: var(--txt); padding: 3px 6px; }
+[data-ui="v2"] #lyrLines p:hover { background: none; }
+[data-ui="v2"] .lyrTools { justify-content: flex-start; }
+
+/* ==========================================================================
+   Wide touch screens (car, tablet on its side), design of 2026-12-14: covers on the left, the playing song in a quiet
+   panel on the right: cover, name, a thin line for the position, previous / play / next / heart.
+   ========================================================================== */
+@media (pointer: coarse) and (min-width: 1000px) {
+  :root[data-ui="v2"] { --np-w: clamp(360px, 31vw, 560px); --tile: 190px; --tile-text: 68px; --pad: 32px; }
+  /* top: one row of large pills, then search and the round buttons */
+  [data-ui="v2"] header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding-top: max(24px, env(safe-area-inset-top)); }
+  [data-ui="v2"] #v2Title { display: none !important; }
+  [data-ui="v2"] .v2Tabs { grid-row: 1; grid-column: 1; margin: 0; gap: 10px; }
+  [data-ui="v2"] .v2Tabs .gtabs { gap: 10px; }
+  [data-ui="v2"] .v2Top { grid-row: 1; grid-column: 2; }
+  [data-ui="v2"] #v2SearchBtn { display: inline-grid; }
+  [data-ui="v2"] .gtabs button { font-size: 19px; padding: 0 24px; }
+  [data-ui="v2"] #add { display: none; }                     /* songs are added from the phone or the PC, not while driving */
+  [data-ui="v2"] #rows { margin: 0 22px; }
+  [data-ui="v2"] .row.tile { padding: 10px; }
+  [data-ui="v2"] .bar.sub { padding: 0 4px; }
+  [data-ui="v2"] header > :not(.v2Tabs):not(.v2Top) { grid-column: 1 / -1; }
+  [data-ui="v2"] .v2Search { display: none; }
+  [data-ui="v2"] header.searching .v2Search { display: flex; }
+  [data-ui="v2"] .row.tile .title { font-size: 19px; font-weight: 600; } [data-ui="v2"] .row.tile .artist { font-size: 15px; }
+  [data-ui="v2"] .row.tile .cover { border-radius: 20px; }
+  /* the panel */
+  [data-ui="v2"] body.np-left { padding-left: var(--np-w); } [data-ui="v2"] body.np-right { padding-right: var(--np-w); }
+  [data-ui="v2"] body.np footer { width: var(--np-w); background: #191a1f; border: 0; padding: max(28px, env(safe-area-inset-top)) 28px max(20px, env(safe-area-inset-bottom));
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto auto auto; gap: 14px 0; }
+  [data-ui="v2"] body.np footer::before { opacity: .16; }
+  [data-ui="v2"] body.np .sideHead { display: none; }
+  [data-ui="v2"] body.np #npCover { grid-row: 1; width: min(100%, 46vh); height: auto; max-height: none; aspect-ratio: 1; justify-self: start; object-fit: cover; }
+  [data-ui="v2"] body.np #npJump { grid-row: 2; grid-column: 1 / -1; }
+  [data-ui="v2"] body.np #npTitle { font-size: 28px; } [data-ui="v2"] body.np #npArtist { font-size: 18px; }
+  [data-ui="v2"] body.np #wave, [data-ui="v2"] body.np #v2Times { display: none; }
+  [data-ui="v2"] body.np #seek { display: block; grid-row: 3; grid-column: 1 / -1; width: 100%; height: 28px; margin: 0; --seek-pad: 0px; }
+  [data-ui="v2"] body.np .controls > #prev { grid-row: 4; grid-column: 1 / 8; } [data-ui="v2"] body.np .controls > #play { grid-row: 4; grid-column: 8 / 17; }
+  [data-ui="v2"] body.np .controls > #next { grid-row: 4; grid-column: 17 / 24; } [data-ui="v2"] body.np #npFav { grid-row: 4; grid-column: 24 / 31; justify-self: center; }
+  [data-ui="v2"] body.np .controls .icon.main { width: 96px; min-width: 96px; height: 96px; margin: 0; background: #f2f3f5; color: #121417; }
+  [data-ui="v2"] body.np .now .icon, [data-ui="v2"] body.np .controls .icon:not(.main) { width: 64px; min-height: 64px; }
+  [data-ui="v2"] body.np #lyricsBtn, [data-ui="v2"] body.np #speedBtn, [data-ui="v2"] body.np #npStation, [data-ui="v2"] body.np #queueBtn, [data-ui="v2"] body.np #v2NpMore { grid-row: 7; }
+  [data-ui="v2"] body.np footer.more .controls > #shuffle, [data-ui="v2"] body.np footer.more .controls > #back5, [data-ui="v2"] body.np footer.more #npAdd,
+  [data-ui="v2"] body.np footer.more .controls > #fwd5, [data-ui="v2"] body.np footer.more .controls > #repeat { grid-row: 8; }
+  [data-ui="v2"] body.np footer.more .controls .volume { grid-row: 9; }
+  [data-ui="v2"] body.np footer.more #npCover { width: min(100%, 28vh); }
+  [data-ui="v2"] body.np-right #jumpNow { right: calc(var(--np-w) + 14px); }
+  /* lyrics take the whole left side, in large type */
+  [data-ui="v2"] #lyricsPanel { padding: 28px 48px 45vh; }
+  [data-ui="v2"] #lyrLines p, [data-ui="v2"] #lyrLines p.cur { font-size: clamp(34px, 3.6vw, 52px); padding: 12px 8px; }
+  [data-ui="v2"] #lyrLines.plain p { font-size: clamp(24px, 2.4vw, 34px); padding: 4px 8px; }
+  [data-ui="v2"] body.lyrics header { display: none; }
+}
+/* lyrics own the screen: the top of the library steps aside */
+[data-ui="v2"] body.lyrics header { display: none; }
+[data-ui="v2"] body.lyrics #lyricsPanel { padding-top: max(14px, env(safe-area-inset-top)); }
+[data-ui="v2"] .lyrHead { top: 0; }

@@ -25,6 +25,7 @@
     <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
     <button id="settings" class="icon hide" aria-label="Settings" title="Settings"></button>
     <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
+    <button id="voiceBtn" class="icon hide" aria-label="Say what to play" aria-pressed="false" title="Say what to play: “play …”, “next”, “pause”"></button>
     <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
     <button id="add" class="primary" aria-label="Add songs"><span class="plus" aria-hidden="true">＋</span><span class="words" id="addWords">Add songs</span></button>
   </div>
@@ -73,6 +74,7 @@
 
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
+<div id="handoffBar" class="hide" role="status"><span id="handoffText"></span><button id="handoffGo" class="primary">Continue here</button><button id="handoffNo" class="icon" aria-label="Not now" title="Not now">✕</button></div>
 <div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
   <button id="selDone" class="icon" aria-label="Stop selecting" title="Stop selecting">✕</button>
