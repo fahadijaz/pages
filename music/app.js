@@ -3188,7 +3188,7 @@ function showMode() {
   const [icon, ...words] = label.split(" ");
   $("modeChip").innerHTML = svg("gear"); const i = document.createElement("span"); i.textContent = icon; const w = document.createElement("span"); w.className = "words"; w.textContent = " " + words.join(" ");
   $("modeChip").append(i, w); $("modeChip").title = "Settings · " + tip; $("modeChip").setAttribute("aria-label", "Settings. " + tip);
-  document.title = (source === desktop ? "Music · PC" : window.PLAYER_NAME || "Music");      // a second page gives its own name
+  document.title = (source === desktop ? "TAPE · PC" : "TAPE");
 }
 $("modeChip").onclick = () => openSettings();
 

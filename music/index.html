@@ -3,42 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Music</title>
+<title>TAPE</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#10141a">
-<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0e0f12">
+<meta name="application-name" content="TAPE">
+<meta name="apple-mobile-web-app-title" content="TAPE">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="tape.css">
 <script>try { var t = localStorage.getItem("theme"), z = localStorage.getItem("size"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-  if (z === "compact" || z === "large") document.documentElement.dataset.size = z; } catch (e) {}</script>
+  if (z === "compact" || z === "large") document.documentElement.dataset.size = z; } catch (e) {}
+document.documentElement.dataset.ui = "v2";
+try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right"); } catch (e) {}</script>
 </head>
 <body>
 <a class="skip" href="#scroller">Skip to the songs</a>
 <header>
-  <div class="bar">
-    <h1>Music</h1>
-    <button id="modeChip" class="modeChip" title="Where this player gets its songs (opens Settings)"></button>
-    <div class="search">
-      <input id="search" type="search" placeholder="Search title, artist, album" autocomplete="off" aria-label="Search">
+  <div class="bar v2Top">
+    <h1 id="v2Title">Library</h1>
+    <div class="v2Actions">
+      <button id="v2SearchBtn" class="icon" aria-label="Search" aria-expanded="false" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      <button id="voiceBtn" class="icon hide" aria-label="Say what to play" aria-pressed="false" title="Say what to play: “play …”, “next”, “pause”"></button>
+      <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
+      <button id="add" class="primary" aria-label="Add songs"><span class="plus" aria-hidden="true">＋</span><span class="words" id="addWords">Add songs</span></button>
+      <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
+      <button id="settings" class="icon hide" aria-label="Settings" title="Settings"></button>
+      <button id="modeChip" class="modeChip" title="Where this player gets its songs (opens Settings)"></button>
     </div>
-    <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
-    <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
-    <button id="settings" class="icon hide" aria-label="Settings" title="Settings"></button>
-    <button id="tools" class="icon hide" aria-label="Library tools: import, duplicates, low quality" title="Library tools: import, duplicates, low quality"></button>
-    <button id="voiceBtn" class="icon hide" aria-label="Say what to play" aria-pressed="false" title="Say what to play: “play …”, “next”, “pause”"></button>
-    <button id="find" class="icon" aria-label="Get new music: search, top songs, links, requests" title="Get new music"><span id="findBadge" class="badge hide"></span></button>
-    <button id="add" class="primary" aria-label="Add songs"><span class="plus" aria-hidden="true">＋</span><span class="words" id="addWords">Add songs</span></button>
   </div>
-  <div id="groupTabs" class="gtabs" role="tablist" aria-label="Show the library as"></div>
+  <div class="bar v2Search">
+    <div class="search">
+      <input id="search" type="search" placeholder="Songs, artists, albums" autocomplete="off" aria-label="Search">
+    </div>
+  </div>
+  <div class="v2Tabs">
+    <button id="favOnly" class="icon" aria-label="Show favourites only" aria-pressed="false" title="Favourites only"></button>
+    <div id="groupTabs" class="gtabs" role="tablist" aria-label="Show the library as"></div>
+    <button id="lists" class="icon" aria-label="Playlists" title="Playlists"></button>
+  </div>
   <div class="bar sub">
     <span id="count">Loading…</span>
-    <button id="selectBtn" class="icon" aria-pressed="false" aria-label="Select several songs" title="Select several"></button>
     <span class="filters">
-      <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
-      <select id="groupBy" aria-label="Show as"></select>
-      <select id="langFilter" aria-label="Language"></select>
       <select id="sort" aria-label="Sort by"></select>
-      <button id="lookBtn" class="icon" aria-label="Colours, size and player side" title="Colours, size and player side"></button>
+      <button id="viewBtn" class="icon" aria-label="Show as tiles" aria-pressed="false" title="Tiles or list"></button>
+      <details class="v2More">
+        <summary aria-label="More choices" title="More choices"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></summary>
+        <div class="v2MorePanel">
+          <button id="selectBtn" class="icon" aria-pressed="false" aria-label="Select several songs" title="Select several"></button>
+          <select id="groupBy" aria-label="Show as"></select>
+          <select id="langFilter" aria-label="Language"></select>
+          <button id="lookBtn" class="icon" aria-label="Colours, size and player side" title="Colours, size and player side"></button>
+        </div>
+      </details>
     </span>
   </div>
   <div id="chips" class="fchips hide" role="group" aria-label="Filters in use"></div>
@@ -94,6 +111,7 @@
   <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
   <canvas id="wave" role="slider" tabindex="0" aria-label="Position in the song: drag left or right" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>
   <div id="scrubTime" aria-hidden="true"></div>
+  <div id="v2Times" aria-hidden="true"><span id="v2At">0:00</span><span id="v2Left"></span></div>
   <div class="now">
     <button id="npExpand" class="icon" aria-label="Open the big player" title="Open the big player"></button>
     <img id="npCover" alt="" hidden>
@@ -109,6 +127,7 @@
     <button id="lyricsBtn" class="icon" aria-label="Lyrics" aria-pressed="false" title="Lyrics (Y)"></button>
     <button id="speedBtn" class="speed" aria-label="Playback speed" title="Playback speed">1×</button>
     <button id="npStation" class="icon" aria-label="Start a station from this song" title="Station: songs like this one"></button>
+    <button id="v2NpMore" class="icon" aria-label="More: shuffle, repeat, add to a playlist, volume" aria-expanded="false" title="More"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
   </div>
   <div class="controls">
     <button id="shuffle" class="icon" aria-label="Shuffle" aria-pressed="false" title="Shuffle"></button>
@@ -570,7 +589,7 @@
   <div id="fLinksBox" class="hide">
     <textarea id="fLinks" rows="4" placeholder="Paste links or song names, one per line: YouTube videos, playlists and albums, SoundCloud, Bandcamp, Spotify or Apple Music links, or Artist - Title"></textarea>
     <p id="fLinksHelp" class="dim">Any YouTube video, podcast or playlist: find it on YouTube, tap <b>Share → Copy link</b> and paste it here.
-      With this player added to the home screen on Android, <b>Share → Music</b> sends it straight here.</p>
+      With this player added to the home screen on Android, <b>Share → TAPE</b> sends it straight here.</p>
     <div class="bar wrap"><a id="fYt" class="btn" target="_blank" rel="noopener">Open YouTube</a>
       <label class="sortBy">Save as <select id="fLinkKind" aria-label="Save as">
         <option value="song">Song (audio)</option><option value="podcast">Podcast (audio, Podcasts folder)</option><option value="video">Video (MP4, Videos folder)</option></select></label></div>
@@ -712,5 +731,6 @@
 <audio id="audio" preload="auto"></audio>
 <script src="qr.js"></script>
 <script type="module" src="app.js"></script>
+<script src="tape.js" defer></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* TAPE: the few things only this page has. The player itself is ../music/app.js; this file never touches its state.
+/* TAPE: the page's own small behaviours. Small page behaviours that read the page and never touch the player's state (that is app.js).
    1. the two times under the sound wave (played on the left, left to play on the right);
    2. the ⋯ of the big player (shuffle, repeat, add to a playlist, volume, 5-second steps);
    3. the round search button of the wide layout (car, tablet): the search box shows when asked for. */

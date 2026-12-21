@@ -1,5 +1,5 @@
 /* ==========================================================================
-   TAPE (Tagged And Played Everywhere): the calmer look. Loaded after ../music/app.css; changes only how the same player looks.
+   TAPE (Tagged And Played Everywhere): the calmer look. Loaded after app.css, which holds the structure and the first look; this file is the look the owner chose (design of 2026-12-14).
    Fewer things at once: title, search, tabs, then the list; everything else under ⋯, in the song menu, or in the big player.
    ========================================================================== */
 :root[data-ui="v2"] { --v2-pill: 34px; --v2-round: 44px; --v2-mini: 64px; --v2-gap: 12px; --r-row: 14px; --pad: 20px; }
@@ -53,7 +53,10 @@
 [data-ui="v2"] .v2MorePanel > .pick { max-width: 46vw; }
 
 /* ---------- rows: cover, title, artist, heart; the rest is under ⋮ ---------- */
-[data-ui="v2"] .row:not(.tile) [data-act="add"], [data-ui="v2"] .row:not(.tile) .chip:not(.long):not(.kept), [data-ui="v2"] .row:not(.tile) .dur { display: none; }
+[data-ui="v2"] .row:not(.tile) .chip:not(.long):not(.kept), [data-ui="v2"] .row:not(.tile) .dur { display: none; }
+/* with a mouse there is room for "add to a playlist" on every row; on touch it is in the song menu */
+@media not ((hover: hover) and (pointer: fine)) { [data-ui="v2"] .row:not(.tile) [data-act="add"] { display: none; } }
+[data-ui="v2"] .row:not(.tile) [data-act="add"] { color: var(--dim); }
 [data-ui="v2"] .row .title { font-weight: 600; }
 [data-ui="v2"] .row .artist { text-decoration: none; border: 0; color: var(--dim); }
 [data-ui="v2"] .row [data-act="more"] { color: var(--dim); }
@@ -206,3 +209,6 @@
 [data-ui="v2"] body.lyrics header { display: none; }
 [data-ui="v2"] body.lyrics #lyricsPanel { padding-top: max(14px, env(safe-area-inset-top)); }
 [data-ui="v2"] .lyrHead { top: 0; }
+/* on the PC the add button opens the music folder's settings and is called "Library": a pill with its word */
+[data-ui="v2"] .v2Actions > #add.noPlus { width: auto; min-width: 0; padding: 0 16px; border-radius: 999px; }
+[data-ui="v2"] #add.noPlus .words { display: inline; font-size: var(--fs-s); font-weight: 600; }

@@ -2,7 +2,7 @@
 
 **This folder is the player's only source.** The Pages site (`fahadijaz.github.io/pages/music/`) serves a copy made by
 `python tools/publish_pages.py <pages checkout>` from the ShazamDownloader repository; edit here, never in the copy.
-The script also checks the second page (`music-v2/`) for every element the code needs and raises its cache name.
+The script also checks that the page has every element the code needs.
 
 A music player that runs in any modern browser (phone, computer, car screen). Songs are copied into the browser's own storage, so they play without internet. Nothing is uploaded anywhere.
 
@@ -29,7 +29,7 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 - **People**: each device says once who is listening; hearts can be yours or everyone's, playlists yours, shared or open to all; *Remove…* hides a song for you or asks the PC to delete it. The PC decides the rules and the deletions.
 - **Letter rail, tile actions, playlist icons, Listen**: a strip of letters beside A–Z lists; ⋮ on a tile offers Play next, Add to queue, Add to playlist; playlists can carry an icon; the 🎙 button records 10 seconds for the PC to name (recognition is switched on at the PC).
 - **Weak connection**: if the network does not answer within 3 seconds, the copy saved on the device opens instead of a white page.
-- **New look**: `../music-v2/` (TAPE) is the same player with a calmer layout; see its README.
+- **Look**: TAPE (`tape.css` over `app.css`, `tape.js`). `../music-v2/`, where it was tried first, forwards here.
 - **Play**: tap a song; the list as shown becomes the play order. Shuffle, repeat (off, all, one), previous, next, seek. The heart marks favourites; the heart in the top bar shows only those. The ⋮ menu has *Play next* and *Remove from this browser*.
 - **Language**: each song gets a language chip, worked out automatically; the ⋮ menu has *Change language*, and the other songs by that artist follow a correction. The language box above the list shows one language only.
 - **Coming from the desktop app**: in *Add songs*, choose its `library_stats.json` and `app_state.json` to bring over favourites, play counts and the languages set by hand.
