@@ -1,7 +1,7 @@
 # music
 
-**This folder is the player's only source.** The Pages site (`fahadijaz.github.io/pages/music/`) serves a copy made by
-`python tools/publish_pages.py <pages checkout>` from the ShazamDownloader repository; edit here, never in the copy.
+**This folder is the player's only source.** The site (`doodlestack.github.io/tape/`) serves a copy made by
+`python tools/publish_pages.py <site checkout>`; edit here, never in the copy.
 The script also checks that the page has every element the code needs.
 
 A music player that runs in any modern browser (phone, computer, car screen). Songs are copied into the browser's own storage, so they play without internet. Nothing is uploaded anywhere.

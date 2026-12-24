@@ -17,6 +17,20 @@ const EARLY_RENEW_MS = 120000;                 // treat a token as expired this 
 /** The address Google sends the user back to: this page without query or fragment. */
 export const pageAddress = (loc) => loc.origin + loc.pathname;
 
+/**
+ * The player's new address, when this copy of it has moved: the site's own config.json names it ("movedTo").
+ * "" when there is none, when it is not a secure web address, or when this page already is that address.
+ * The link carries the Google set-up (as a setup link does), so the device only has to sign in there.
+ */
+export function movedLink(movedTo, loc, cloud = {}) {
+  let to;
+  try { to = new URL(String(movedTo || "")); } catch (e) { return ""; }
+  if (to.protocol !== "https:") return "";
+  const there = to.origin + to.pathname.replace(/\/?$/, "/");
+  if (pageAddress(loc).replace(/(index\.html)?$/, "").replace(/\/?$/, "/") === there) return "";
+  return there + (cloud.clientId && cloud.folderId ? "#setup=" + encodeSetup(cloud) : "");
+}
+
 /** Google's sign-in address. silent = no screen when the user is already signed in and has agreed. */
 export function authUrl(clientId, redirectUri, state, { hint = "", silent = false } = {}) {
   const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: "token", scope: SCOPE,

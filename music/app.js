@@ -23,7 +23,7 @@ import { REGIONS, placeName, mergeCharts, topPlayed, topPlayedUrl, SEARCH_KINDS,
 import { lrclibUrls, fromLrclib, lyricIndex } from "./lyrics.js";
 import { parseCommand, songsNamed, songsSince, spanWords } from "./voice.js";
 import { NOW_DIR, NOTE_EVERY_MS, LOOK_EVERY_MS, STALE_MS, nowNote, noteToOffer, offerText, startAt } from "./handoff.js";
-import { Drive, PLAYER_DIR, quote, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
+import { Drive, PLAYER_DIR, quote, pageAddress, movedLink, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup } from "./drive.js";
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav)$/i;
 let ROW = 64;                   // px, read from --row in app.css (it depends on the device and the Size setting)
@@ -1828,6 +1828,7 @@ async function lookForOthers() {
 setInterval(lookForOthers, LOOK_EVERY_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) lookForOthers(); });
 player.addEventListener("play", () => showOffer(null));
+$("movedLater").onclick = () => { try { sessionStorage.setItem("movedLater", "1"); } catch (e) { /* this visit */ } $("movedBar").classList.add("hide"); };
 $("handoffNo").onclick = () => { if (hand.offer) { hand.dismissed = hand.offer.at; settings.set("nowDismissed", hand.dismissed); } showOffer(null); };
 $("handoffGo").onclick = () => {
   const note = hand.offer; if (!note) return;
@@ -4504,6 +4505,13 @@ async function start() {
       Object.assign(cloud, got, { mode: "drive" }); await saveCloud(); await settings.set("driveToken", driveToken);
       toast("Google Drive set up. Sign in to see your music.");
     } else toast("That setup link is not complete");
+  }
+  // This copy of the player has moved (its site says where): offer the new address, with the Google set-up in the link.
+  // Never by itself: what a browser stores belongs to an address, and the person decides when this device moves.
+  const newHome = movedLink(site.movedTo, location, cloud);
+  if (newHome && !sessionStorage.getItem("movedLater")) {
+    $("movedTo").textContent = newHome.replace(/^https:\/\//, "").replace(/#.*$/, "").replace(/\/$/, "");
+    $("movedGo").href = newHome; $("movedBar").classList.remove("hide");
   }
   const sp = new URLSearchParams(location.search);                // a link shared to the installed app (Android: Share → Music)
   const sharedText = [sp.get("title"), sp.get("text"), sp.get("url")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();

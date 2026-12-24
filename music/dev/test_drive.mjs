@@ -1,7 +1,7 @@
 // Run: node web/player/dev/test_drive.mjs
 import assert from "node:assert/strict";
 import { explainDriveError, pageAddress, authUrl, parseAnswer, tokenValid, looksLikeClientId, folderIdFrom, encodeSetup, decodeSetup,
-         folderPaths, songFiles, quote, Drive, SCOPE } from "../drive.js";
+         folderPaths, songFiles, quote, Drive, SCOPE, movedLink } from "../drive.js";
 
 assert.equal(pageAddress({ origin: "https://fahadijaz.github.io", pathname: "/pages/music/" }), "https://fahadijaz.github.io/pages/music/");
 const u = new URL(authUrl("1-x.apps.googleusercontent.com", "https://h/p/", "s1", { hint: "me@x.com", silent: true }));
@@ -75,4 +75,15 @@ await assert.rejects(() => d.meta("f1"), /Nope/);
 const ex = explainDriveError("Google Drive API has not been used in project 790960144539 before or it is disabled. Enable it by visiting");
 assert.ok(ex.help.endsWith("project=790960144539") && ex.text.includes("switched off"));
 assert.equal(explainDriveError("other").text, "other");
+// the player has moved: the old address offers the new one, with the set-up in the link
+const oldPage = { origin: "https://old.example", pathname: "/pages/music/" }, setUp = { clientId: "1-a.apps.googleusercontent.com", folderId: "1AbCdEfGhIjKlMnOpQrStUvWxYz012345", folderName: "Music", email: "a@b.c" };
+assert.equal(movedLink("https://new.example/tape", oldPage), "https://new.example/tape/");
+const withSetup = movedLink("https://new.example/tape/", oldPage, setUp);
+assert.ok(withSetup.startsWith("https://new.example/tape/#setup="));
+assert.deepEqual(decodeSetup(withSetup.split("#setup=")[1]), setUp);
+assert.equal(movedLink("https://new.example/tape/", oldPage, { clientId: setUp.clientId }), "https://new.example/tape/");   // no folder chosen: nothing to carry
+assert.equal(movedLink("https://new.example/tape/", { origin: "https://new.example", pathname: "/tape/" }), "");            // already there
+assert.equal(movedLink("https://new.example/tape/", { origin: "https://new.example", pathname: "/tape/index.html" }), "");
+assert.equal(movedLink("", oldPage), ""); assert.equal(movedLink(undefined, oldPage), "");
+assert.equal(movedLink("http://new.example/tape/", oldPage), ""); assert.equal(movedLink("javascript:alert(1)", oldPage), "");
 console.log("drive: all checks passed");

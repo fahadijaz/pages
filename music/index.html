@@ -91,6 +91,7 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
 
 <button id="jumpNow" class="hide" aria-label="Show the playing song in the list">♪ Playing <span id="jumpDir"></span></button>
 
+<div id="movedBar" class="hide" role="status"><span>TAPE has moved to <b id="movedTo"></b>. Your songs in Google Drive are there already; this device signs in once more.</span><a id="movedGo" class="btn primary" rel="noopener">Open it there</a><button id="movedLater" class="icon" aria-label="Later" title="Later">✕</button></div>
 <div id="handoffBar" class="hide" role="status"><span id="handoffText"></span><button id="handoffGo" class="primary">Continue here</button><button id="handoffNo" class="icon" aria-label="Not now" title="Not now">✕</button></div>
 <div id="resumeBar" class="hide" role="status"><span>Continued from <b id="resumeFrom"></b></span><button id="resumeOver">Start over</button></div>
 <div id="selBar" class="hide" role="toolbar" aria-label="Selected songs">
