@@ -25,4 +25,17 @@ let m = P.applyMine(pc, { fav: { file: "x", on: false }, hide: { file: "z", on: 
 assert.deepEqual([m.fav, m.hidden], [[], ["z"]]);
 m = P.applyMine(m, { mark: { file: "q" } });
 assert.deepEqual(m.hidden, ["z", "q"]);
+// who this device is: an answer that could not be read never forgets the person
+const anna = { id: "aaaa1111", name: "Anna" };
+assert.deepEqual(P.whoAmI(null, { profiles: [anna] }, null), { me: null, forget: false });
+assert.deepEqual(P.whoAmI(anna, null, null), { me: anna, forget: false });                       // signed out, offline, PC off
+assert.deepEqual(P.whoAmI(anna, { mine: null, admin: false }, null), { me: anna, forget: false }); // an answer without a list
+assert.deepEqual(P.whoAmI(anna, { profiles: [], noFile: true }, null), { me: anna, forget: false }); // nobody written down yet
+assert.deepEqual(P.whoAmI(anna, { profiles: [{ id: "aaaa1111", name: "Anna B" }] }, null), { me: { id: "aaaa1111", name: "Anna B" }, forget: false });
+assert.deepEqual(P.whoAmI(anna, { profiles: [] }, { newProfile: "aaaa1111" }), { me: anna, forget: false });  // added here, the PC has not seen it yet
+assert.deepEqual(P.whoAmI(anna, { profiles: [{ id: "bbbb2222", name: "Ben" }] }, null), { me: null, forget: true });   // really removed on the PC
+// a change of mine keeps the "new person" mark until the PC knows them
+assert.deepEqual(P.pendingMine({ profile: "aaaa1111", newProfile: "aaaa1111" }, "aaaa1111", { fav: ["x"] }, 5), { profile: "aaaa1111", data: { fav: ["x"] }, at: 5, newProfile: "aaaa1111" });
+assert.deepEqual(P.pendingMine(null, "aaaa1111", { fav: [] }, 5), { profile: "aaaa1111", data: { fav: [] }, at: 5 });
+assert.deepEqual(P.pendingMine({ newProfile: "other" }, "aaaa1111", {}, 5), { profile: "aaaa1111", data: {}, at: 5 });
 console.log("people: all checks passed");

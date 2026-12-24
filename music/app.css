@@ -906,5 +906,7 @@ body:not(.np) #queueBtn { display: inline-flex !important; }
 /* this copy of the player has moved: where to, and one button */
 #movedBar { flex: none; display: flex; gap: 10px; align-items: center; margin: 0 8px 6px; padding: 8px 8px 8px var(--pad); background: var(--card); border: 1px solid var(--accent); border-radius: var(--r); font-size: var(--fs-s); }
 #movedBar.hide { display: none; }
-#movedBar > span { flex: 1; min-width: 0; }
+#movedBar { flex-wrap: wrap; }
+#movedBar > span { flex: 1 1 14em; min-width: 0; }
+#cleanOwn.warn { color: var(--danger, #c0392b); font-weight: 600; }
 #movedBar .btn, #movedBar button { flex: none; min-height: var(--ctl-s); }

@@ -49,6 +49,30 @@ export function sharesAllowed(policy) {
 }
 
 /**
+ * Who this device is, after asking the PC (or Google Drive) who exists.
+ *
+ * `kept` is the person saved on the device, `got` the answer ({profiles: [...]}; null or without a list when it could
+ * not be read: signed out, offline, PC not running), `pending` what the device sent and the PC has not taken in yet.
+ * The device's person is given up (`forget`) only when a list was really read and that person is not on it. An answer
+ * that could not be read never forgets anyone. `noFile` in the answer means nobody has been written down yet, which is
+ * not the same as "removed".
+ */
+export function whoAmI(kept, got, pending) {
+  if (!kept || !kept.id) return { me: null, forget: false };
+  const read = !!got && Array.isArray(got.profiles);
+  if (!read || got.noFile) return { me: kept, forget: false };
+  const found = got.profiles.find((p) => p.id === kept.id);
+  if (found) return { me: found, forget: false };
+  if (pending && pending.newProfile === kept.id) return { me: kept, forget: false };
+  return { me: null, forget: true };
+}
+
+/** What to keep with a change of mine until the PC has it; a person the PC does not know yet stays marked as new. */
+export function pendingMine(was, profile, data, at) {
+  return { profile, data, at, ...(was && was.newProfile === profile ? { newProfile: profile } : {}) };
+}
+
+/**
  * My data as the device should use it: what the PC wrote, unless this device changed something the PC has not
  * taken in yet (through Google Drive that takes a minute). `pending` is {data, at} kept on the device.
  */

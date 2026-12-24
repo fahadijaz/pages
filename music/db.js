@@ -96,6 +96,20 @@ export const audio = {
   },
 };
 
+/**
+ * Delete every song kept at this address on this device: songs added here, their covers, and copies of Drive songs.
+ * Settings (sign-in, look, who is listening) stay. Nothing in Google Drive or on the PC is touched.
+ */
+export async function wipeSongs() {
+  for (const store of ["songs", "covers", "blobs"]) await run(store, "readwrite", (s) => s.clear());
+  const dir = await audioDir();
+  if (dir) {
+    const names = [];
+    for await (const name of dir.keys()) names.push(name);
+    for (const name of names) { try { await dir.removeEntry(name); } catch (e) { /* gone already */ } }
+  }
+}
+
 /** Space used and allowed, in bytes (0 when the browser does not say). */
 export async function space() {
   try {

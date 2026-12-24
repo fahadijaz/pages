@@ -1,7 +1,7 @@
 // The music player page: library list, adding songs, playlists, playback.
 // Two sources: the browser's own storage (default), or this PC's music folder when the page
 // is served by the desktop app's local server (it answers "api/info").
-import { songs as songStore, covers, audio as audioStore, settings, space, protect } from "./db.js";
+import { songs as songStore, covers, audio as audioStore, settings, space, protect, wipeSongs } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
 import { groupKeys } from "./library.js";
 import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
@@ -748,26 +748,38 @@ async function profilesFile(name) {
   const d = await api(); if (!drive.playerId) return null;
   const f = await d.child(drive.playerId, name); return f ? d.json(f.id) : null;
 }
-/** Read who exists, the PC's rules and my own data. */
+/** Read who exists, the PC's rules and my own data. When that cannot be read, the device keeps who it was. */
 async function loadPeople() {
-  if (source === local) { people.list = []; people.me = null; useMine(null); showWho(); return; }
-  const meId = (await settings.get("profile", null))?.id || "";
+  if (source === local) { people.list = []; people.me = null; people.read = false; useMine(null); showWho(); return; }
+  const kept = await settings.get("profile", null), meId = kept?.id || "";
   let got = null;
   try {
-    if (source === desktop) got = await (await fetch("api/profiles?me=" + encodeURIComponent(meId), { cache: "no-store" })).json();
-    else {
-      const top = await profilesFile("profiles.json") || {};
-      let mine = null;
-      if (meId && drive.playerId) { const d = await api(), dir = await d.child(drive.playerId, "profiles", true); if (dir) { const f = await d.child(dir.id, meId + ".json"); if (f) mine = await d.json(f.id); } }
-      got = { ...top, mine, admin: false };
+    if (source === desktop) {
+      const r = await fetch("api/profiles?me=" + encodeURIComponent(meId), { cache: "no-store" });
+      got = r.ok ? await r.json() : null;
+    } else {
+      const d = await api();
+      if (!drive.playerId) drive.playerId = (await d.child(cloud.folderId, PLAYER_DIR, true))?.id || null;   // the songs came from the copy on the device
+      if (drive.playerId) {
+        const top = await profilesFile("profiles.json");
+        let mine = null;
+        if (meId) { const dir = await d.child(drive.playerId, "profiles", true); if (dir) { const f = await d.child(dir.id, meId + ".json"); if (f) mine = await d.json(f.id); } }
+        got = top ? { ...top, mine, admin: false } : { profiles: [], noFile: true, mine, admin: false };
+      }
     }
   } catch (e) { got = null; }
+  people.read = !!got && Array.isArray(got.profiles);
   const pending = await settings.get("profilePending", null);
-  people.list = got?.profiles || people.list; people.policy = { ...People.DEFAULT_POLICY, ...(got?.policy || {}) }; people.admin = !!got?.admin;
-  const kept = await settings.get("profile", null);
-  people.me = kept && (people.list.find((p) => p.id === kept.id) || (pending?.newProfile === kept.id ? kept : null)) || null;
-  if (kept && !people.me && got) await settings.set("profile", null);            // removed on the PC
-  if (people.me && pending?.newProfile === people.me.id && !people.list.some((p) => p.id === people.me.id)) people.list = [...people.list, people.me];
+  if (people.read) { people.list = got.profiles; people.policy = { ...People.DEFAULT_POLICY, ...(got.policy || {}) }; await settings.set("peopleKnown", { list: people.list, policy: people.policy }); }
+  else if (!people.list.length) {                                               // signed out, offline or the PC is off: what this device saw last
+    const known = await settings.get("peopleKnown", null);
+    if (known) { people.list = known.list || []; people.policy = { ...People.DEFAULT_POLICY, ...(known.policy || {}) }; }
+  }
+  people.admin = !!got?.admin;
+  const who = People.whoAmI(kept, got, pending);
+  people.me = who.me;
+  if (who.forget) await settings.set("profile", null);                           // removed on the PC
+  if (people.me && !people.list.some((p) => p.id === people.me.id)) people.list = [...people.list, people.me];
   useMine(people.me ? People.mergeMine(got?.mine, pending?.profile === people.me.id ? pending : null) : null);
   showWho();
 }
@@ -779,7 +791,7 @@ function showWho() {
 async function sendMine(change) {
   if (!people.me) { openWho(); return false; }
   const next = People.applyMine(people.mine, change); useMine(next);
-  await settings.set("profilePending", { profile: people.me.id, data: next, at: Date.now() });
+  await settings.set("profilePending", People.pendingMine(await settings.get("profilePending", null), people.me.id, next, Date.now()));
   try {
     if (source === desktop) {
       const r = await fetch("api/profiles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "change", profile: people.me.id, ...change }) });
@@ -796,8 +808,11 @@ function openWho() {
     b.append(i, document.createTextNode(p.name)); b.setAttribute("aria-pressed", String(people.me?.id === p.id));
     b.onclick = () => chooseWho(p); return b;
   }));
-  $("whoNew").value = ""; $("whoStatus").textContent = "";
-  const canAdd = people.policy.allowNewProfiles || people.admin;
+  $("whoNew").value = "";
+  // Not read (signed out, offline, PC off): adding a name now would make a second person of someone who exists.
+  $("whoStatus").textContent = people.read ? "" : source === desktop ? "The PC did not answer, so the list may be incomplete. Try again in a moment."
+    : "Sign in to Google Drive to see everyone and to add a new person." + (people.list.length ? " These are the people this device saw last." : "");
+  const canAdd = people.read && (people.policy.allowNewProfiles || people.admin);
   $("whoNew").closest(".line").classList.toggle("hide", !canAdd);
   if (!$("whoDialog").open) $("whoDialog").showModal();
 }
@@ -1828,6 +1843,26 @@ async function lookForOthers() {
 setInterval(lookForOthers, LOOK_EVERY_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) lookForOthers(); });
 player.addEventListener("play", () => showOffer(null));
+// This address has moved: free the space its songs take on this device. Shows what goes, deletes only on a yes.
+$("movedClean").onclick = async () => {
+  const own = await songStore.all(), copies = Object.keys(await settings.get("driveOffline", {})).length, used = (await space()).used;
+  const names = own.slice(0, 8).map((s) => s.title || s.name || "a song").join(", ") + (own.length > 8 ? ` and ${own.length - 8} more` : "");
+  $("cleanOwn").textContent = own.length ? `${own.length} song${own.length === 1 ? "" : "s"} added on this device without Google Drive: ${names}. `
+    + `${own.length === 1 ? "It exists" : "They exist"} only here and cannot be brought back.` : "No songs were added on this device without Google Drive.";
+  $("cleanOwn").classList.toggle("warn", !!own.length);
+  $("cleanCopies").textContent = copies ? `${copies} cop${copies === 1 ? "y" : "ies"} of Drive songs kept for playing without internet. The songs stay in Google Drive.` : "No copies of Drive songs are kept here.";
+  $("cleanUsed").textContent = used ? `This address uses about ${size(used)} on this device.` : "";
+  $("cleanGo").textContent = own.length ? `Delete ${own.length} song${own.length === 1 ? "" : "s"} for good` : "Remove the copies";
+  $("cleanGo").disabled = !own.length && !copies;
+  $("cleanDialog").showModal();
+};
+$("cleanKeep").onclick = () => $("cleanDialog").close();
+$("cleanGo").onclick = async () => {
+  $("cleanGo").disabled = true;
+  try { await wipeSongs(); await settings.set("driveOffline", {}); await settings.set("driveListing", null); }
+  catch (e) { $("cleanGo").disabled = false; toast("Could not delete: " + e.message); return; }
+  location.reload();
+};
 $("movedLater").onclick = () => { try { sessionStorage.setItem("movedLater", "1"); } catch (e) { /* this visit */ } $("movedBar").classList.add("hide"); };
 $("handoffNo").onclick = () => { if (hand.offer) { hand.dismissed = hand.offer.at; settings.set("nowDismissed", hand.dismissed); } showOffer(null); };
 $("handoffGo").onclick = () => {
@@ -4583,7 +4618,7 @@ async function start() {
   try { state.lists = await source.loadLists(); } catch (e) { state.lists = []; }
   refresh(false);
   let asked = false; try { asked = !!localStorage.getItem("profileAsked"); } catch (e) { /* private mode */ }
-  if (source !== local && !people.me && !asked && (people.list.length || people.policy.allowNewProfiles)) openWho();
+  if (source !== local && !people.me && !asked && people.read && (people.list.length || people.policy.allowNewProfiles)) openWho();   // only once the list was read: never an empty question
   if (viewMemory.scroll) requestAnimationFrame(() => { scroller.scrollTop = viewMemory.scroll; });
   setInterval(liveCheck, source === drive ? LIVE_MS.drive : LIVE_MS.desktop);
   if (sharedLink && (find.canCollect || source === drive)) {
