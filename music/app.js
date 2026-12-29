@@ -1,6 +1,7 @@
 // The music player page: library list, adding songs, playlists, playback.
 // Two sources: the browser's own storage (default), or this PC's music folder when the page
 // is served by the desktop app's local server (it answers "api/info").
+import { guard, toneBlob } from "./volume.js";            // first: from here on nothing can sound louder than TAPE's volume
 import { songs as songStore, covers, audio as audioStore, settings, space, protect, wipeSongs } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
 import { groupKeys } from "./library.js";
@@ -2152,8 +2153,9 @@ function inLibrary(song) { const k = songKey(song.artist, song.title); return st
 /** Play a found song's 30-second sample; when it ends, the next one in the list with a sample follows. */
 function playSample(song) {
   if (find.previewing === song.preview) { if (find.preview.paused) find.preview.play().catch(() => {}); else find.preview.pause(); return; }
-  player.pause(); find.previewing = song.preview; find.previewTitle = `${song.title} · ${song.artist}`; find.preview.src = song.preview;
-  find.preview.volume = Math.max(0, Math.min(1, userVolume * (levelOn ? typicalNow() : 1))); find.preview.muted = player.muted;   // a sample is never louder than the songs
+  player.pause(); find.previewing = song.preview; find.previewTitle = `${song.title} · ${song.artist}`;
+  if (guard.strong) find.preview.crossOrigin = "anonymous";      // our own gain may only touch sound the other site lets us read
+  find.preview.src = song.preview;
   find.sampleList = (artistView.tab === "more" && $("artistDialog").open) ? artistView.more : sortedFind(find.tab === "top" ? find.top : find.results);
   find.preview.play().catch(() => { toast("The sample cannot be played here"); stopPreview(); renderFind(); });
   renderFind(); if ($("artistDialog").open) renderArtist();
@@ -2442,6 +2444,7 @@ function showPreviewBar() {
   $("fPrevPlay").innerHTML = svg(find.preview.paused ? "play" : "pause");
   $("fPrevPlay").setAttribute("aria-label", find.preview.paused ? "Play the sample" : "Pause the sample");
 }
+guard.setLevel(find.preview, () => (levelOn ? typicalNow() : 1));   // a sample is never louder than the songs
 find.preview.addEventListener("timeupdate", () => {
   const d = find.preview.duration || 30, t = find.preview.currentTime || 0;
   if (!find.seekingPreview) $("fPrevSeek").value = Math.round((t / d) * 1000);
@@ -2481,9 +2484,11 @@ function listenTo(song) {
   find.info = song;
   $("liTitle").textContent = song.title; $("liInfo").textContent = [song.artist, song.views ? views(song.views) + " plays" : "", song.likes ? views(song.likes) + " likes" : ""].filter(Boolean).join(" · ");
   $("liGet").classList.toggle("hide", !find.canCollect && source !== drive);
-  $("liFrame").src = src; $("listenDialog").showModal();
+  $("liOut").href = song.url || song.link; $("liNo").classList.add("hide"); $("liWait").classList.remove("hide"); $("listenDialog").showModal();
+  closeFrame = guard.openFrame($("liFrame"), $("liCover"), src, () => { $("liWait").classList.add("hide"); $("liNo").classList.remove("hide"); });
 }
-$("listenDialog").addEventListener("close", () => { $("liFrame").src = "about:blank"; });
+let closeFrame = () => {};
+$("listenDialog").addEventListener("close", () => { closeFrame(); $("liFrame").src = "about:blank"; });
 $("liClose").onclick = () => $("listenDialog").close();
 $("liGet").onclick = () => { ask(find.info); $("listenDialog").close(); };
 /** New songs like one song, from the site's own station (the PC asks YouTube or SoundCloud). Shown as results to listen to and get. */
@@ -3453,7 +3458,7 @@ $("arQueue").onclick = () => addToQueue(artistSongs(artistView.name).map((s) => 
 $("arShow").onclick = () => { $("artistDialog").close(); showArtist(artistView.name); };
 
 // ---------- volume (computers; phones use their own buttons) ----------
-let userVolume = 1, levelOn = true;
+let levelOn = true;
 let typicalKept = null;                    // the library's usual level as last worked out, kept on the device
 const held = { id: "", level: null };      // the level the playing item started with: it keeps it whatever the library does meanwhile
 function typicalNow() {
@@ -3467,35 +3472,59 @@ function levelNow() {
   if (levelOn && state.current) held.level = level;
   return level;
 }
-/** The only place the player's volume is set. Never above the volume the user chose, and never at full because a song is not known. */
-function applyVolume() {
-  const want = Math.max(0, Math.min(1, userVolume * levelNow()));
-  if (Math.abs(player.volume - want) > 0.001) player.volume = want;
-  showVolumeNow();
-}
-/** Settings: what the volume is made of right now, and whether this browser obeys a page at all (iPhones do not). */
-let volumeObeyed = null;
+/** Loudness is decided in volume.js: TAPE's volume × this level, for whatever plays. Here it is only told the levels. */
+guard.setLevel(player, levelNow);
+function applyVolume() { guard.refresh(); showVolumeNow(); }
+/** Settings: what the loudness is made of right now, and how TAPE's volume is applied in this browser. */
 function showVolumeNow() {
   const el = $("volNow"); if (!el || !$("setDialog").open) return;
-  if (volumeObeyed === null) { try { const a = new Audio(); a.volume = 0.5; volumeObeyed = Math.abs(a.volume - 0.5) < 0.01; } catch (e) { volumeObeyed = false; } }
   const level = levelNow(), pct = (v) => Math.round(v * 100) + "%";
-  el.textContent = `Now: your volume ${pct(userVolume)} × this song ${pct(level)} = ${pct(userVolume * level)}${player.muted ? " (muted)" : ""}. `
-    + (volumeObeyed ? "This browser lets TAPE set that." : "This browser does not let a page set the volume, so only the device's own volume counts here.");
+  el.textContent = guard.blocked || `Device volume × TAPE ${pct(guard.master)} × this song ${pct(level)}: this song uses ${pct(guard.muted ? 0 : guard.master * level)} of the device volume${guard.muted ? " (muted)" : ""}. `
+    + (guard.strong ? "This browser does not take a page's volume, so TAPE turns the sound down itself." : "This browser takes TAPE's volume.")
+    + (guard.caught ? ` Corrected ${guard.caught} time${guard.caught === 1 ? "" : "s"} since opening.` : "");
 }
-for (const ev of ["loadedmetadata", "playing", "ratechange"]) player.addEventListener(ev, applyVolume);   // a new file or a browser reset: set it again
+guard.on((what) => {
+  if (what !== "changed") Tel.count(tel, "volume:" + what);
+  if (what === "blocked") toast(guard.blocked);
+  showVolume(); showVolumeNow();
+});
 function setVolume(v, quiet) {
-  userVolume = Math.max(0, Math.min(1, v)); if (userVolume > 0) player.muted = false;
-  applyVolume(); settings.set("volume", userVolume); showVolume(); if (!quiet) toast(`Volume ${Math.round(userVolume * 100)}%`);
+  v = Math.max(0, Math.min(1, v)); if (v > 0 && guard.muted) { guard.setMuted(false); settings.set("muted", false); }
+  guard.setMaster(v); settings.set("volume", v); if (!quiet) toast(`Volume ${Math.round(v * 100)}%`);
 }
 function showVolume() {
-  $("volume").value = Math.round((player.muted ? 0 : userVolume) * 100);
-  $("mute").textContent = player.muted || userVolume === 0 ? "🔇" : userVolume < 0.5 ? "🔉" : "🔊";
-  $("mute").setAttribute("aria-pressed", String(player.muted)); $("mute").setAttribute("aria-label", player.muted ? "Unmute" : "Mute");
+  $("volume").value = Math.round((guard.muted ? 0 : guard.master) * 100);
+  $("mute").textContent = guard.muted || guard.master === 0 ? "🔇" : guard.master < 0.5 ? "🔉" : "🔊";
+  $("mute").setAttribute("aria-pressed", String(guard.muted)); $("mute").setAttribute("aria-label", guard.muted ? "Unmute" : "Mute");
 }
-function toggleMute() { player.muted = !player.muted; settings.set("muted", player.muted); showVolume(); toast(player.muted ? "Muted" : "Sound on"); }
+function toggleMute() { guard.setMuted(!guard.muted); settings.set("muted", guard.muted); toast(guard.muted ? "Muted" : "Sound on"); }
 $("volume").addEventListener("input", () => setVolume($("volume").value / 100, true));
 $("mute").onclick = toggleMute;
-settings.get("typicalLevel", null).then((t) => { typicalKept = t; return settings.get("volume", 1); }).then((v) => { userVolume = v; applyVolume(); return settings.get("muted", false); }).then((m) => { player.muted = m; showVolume(); });
+(async () => {                             // until the saved volume is known nothing sounds; when it cannot be read, half
+  let v = null;
+  try { typicalKept = await settings.get("typicalLevel", null); v = await settings.get("volume", null); if (await settings.get("muted", false)) guard.setMuted(true); } catch (e) { /* storage not readable */ }
+  guard.settle(v); showVolume();
+  if (!guard.chosen) player.addEventListener("playing", () => setTimeout(() => { if (!guard.chosen) toast(`TAPE's volume starts at ${Math.round(guard.master * 100)}% on this device`); }, 6000), { once: true });
+})();
+// Does this browser really turn things down? Some say so and do not. Only an ear can tell: two soft tones, one question.
+$("volTest").onclick = async () => {
+  player.pause(); stopPreview();
+  const url = URL.createObjectURL(toneBlob()), one = async (level) => {
+    const a = document.createElement("audio"); guard.setLevel(a, () => level); a.src = url;
+    try { await a.play(); await new Promise((r) => { a.onended = r; setTimeout(r, 2500); }); } catch (e) { /* blocked: said elsewhere */ }
+  };
+  $("volTest").disabled = true; $("volAsk").classList.add("hide"); $("volTestSays").textContent = "Playing two soft tones…";
+  await one(1); await new Promise((r) => setTimeout(r, 350)); await one(0.12);
+  URL.revokeObjectURL(url); $("volTest").disabled = false;
+  $("volTestSays").textContent = "Was the second tone much quieter than the first?"; $("volAsk").classList.remove("hide");
+};
+$("volYes").onclick = () => { $("volAsk").classList.add("hide"); $("volTestSays").textContent = "Good. TAPE's volume works on this device."; Tel.count(tel, "volume:test-ok"); };
+$("volNo").onclick = () => {
+  $("volAsk").classList.add("hide"); Tel.count(tel, guard.strong ? "volume:test-fail-strong" : "volume:test-fail");
+  $("volTestSays").textContent = guard.strong ? "TAPE cannot control the loudness in this browser. Please use another browser on this device and tell whoever looks after TAPE."
+    : "This browser ignores the volume. From now on TAPE turns the sound down itself here. Run the check once more.";
+  guard.setStrong(true); showVolumeNow();
+};
 try { levelOn = localStorage.getItem("level") !== "off"; } catch (e) { /* default on */ }
 $("levelOn").checked = levelOn;
 $("levelOn").onchange = () => { levelOn = $("levelOn").checked; try { localStorage.setItem("level", levelOn ? "on" : "off"); } catch (e) { /* this visit */ } applyVolume(); };
@@ -3518,7 +3547,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
   const song = state.byId.get(state.current);
   const act = {
-    k: togglePlay, "+": () => setVolume(userVolume + 0.1), "=": () => setVolume(userVolume + 0.1), "-": () => setVolume(userVolume - 0.1),
+    k: togglePlay, "+": () => setVolume(guard.master + 0.1), "=": () => setVolume(guard.master + 0.1), "-": () => setVolume(guard.master - 0.1),
     m: toggleMute, s: () => $("shuffle").click(), r: () => $("repeat").click(), y: () => $("lyricsBtn").click(), q: () => $("queueBtn").click(),
     j: jumpToPlaying, f: () => { if (song) { toggleFav(song); toast(favOf(song) ? "Favourite" : "Not a favourite"); } }, a: () => { if (song) openArtist(song.artist); },
     "?": () => $("keysDialog").showModal(),
@@ -4553,23 +4582,24 @@ async function start() {
       if (got.clientId !== cloud.clientId) driveToken = null;
       const dev = deviceCarry(got.device); delete got.device;
       Object.assign(cloud, got, { mode: "drive" }); await saveCloud(); await settings.set("driveToken", driveToken);
-      if (await settings.get("volume", null) === null) {            // a device new at this address sounds and looks as it did at the old one
-        if ("muted" in dev) { player.muted = dev.muted; await settings.set("muted", dev.muted); }
-        if ("volume" in dev) setVolume(dev.volume, true);
-        for (const k of ["level", "theme", "size"]) if (dev[k]) { try { localStorage.setItem(k, dev[k]); } catch (e) { /* this visit */ } }
-        if (dev.level) { levelOn = dev.level !== "off"; $("levelOn").checked = levelOn; applyVolume(); }
-      }
+      // It sounds as it did at the old address, and never louder than what was already chosen here.
+      if ("volume" in dev && (!guard.chosen || dev.volume < guard.master)) { guard.setMaster(dev.volume); await settings.set("volume", dev.volume); }
+      if (dev.muted) { guard.setMuted(true); await settings.set("muted", true); }
+      if (dev.strong) guard.setStrong(true);
+      for (const k of ["level", "theme", "size"]) if (dev[k] && !stored(k)) { try { localStorage.setItem(k, dev[k]); } catch (e) { /* this visit */ } if (k === "level") { levelOn = dev.level !== "off"; $("levelOn").checked = levelOn; } }
+      applyVolume();
       toast("Google Drive set up. Sign in to see your music.");
     } else toast("That setup link is not complete");
   }
   // This copy of the player has moved (its site says where): offer the new address, with the Google set-up in the link.
   // Never by itself: what a browser stores belongs to an address, and the person decides when this device moves.
-  const carry = deviceCarry({ volume: await settings.get("volume", 1), muted: await settings.get("muted", false),
-    level: stored("level"), theme: stored("theme"), size: stored("size") });
-  const newHome = movedLink(site.movedTo, location, { ...cloud, device: carry });
+  const homeLink = () => movedLink(site.movedTo, location, { ...cloud, device: deviceCarry({ volume: guard.master, muted: guard.muted, strong: guard.strong,
+    level: stored("level"), theme: stored("theme"), size: stored("size") }) });
+  const newHome = homeLink();
   if (newHome && !sessionStorage.getItem("movedLater")) {
     $("movedTo").textContent = newHome.replace(/^https:\/\//, "").replace(/#.*$/, "").replace(/\/$/, "");
-    $("movedGo").href = newHome; $("movedBar").classList.remove("hide");
+    $("movedGo").href = newHome; for (const ev of ["pointerdown", "focus", "click"]) $("movedGo").addEventListener(ev, () => { $("movedGo").href = homeLink(); });   // the volume as it is when leaving
+    $("movedBar").classList.remove("hide");
   }
   const sp = new URLSearchParams(location.search);                // a link shared to the installed app (Android: Share → Music)
   const sharedText = [sp.get("title"), sp.get("text"), sp.get("url")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();

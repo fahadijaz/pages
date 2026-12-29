@@ -182,8 +182,10 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
 <dialog id="listenDialog">
   <h2 id="liTitle"></h2>
   <p class="dim" id="liInfo"></p>
-  <iframe id="liFrame" title="Player of the site the song is on" allow="autoplay; encrypted-media" loading="lazy"></iframe>
-  <div class="actions"><button id="liGet" class="primary">Get</button><button id="liClose">Close</button></div>
+  <div id="liBox"><iframe id="liFrame" title="Player of the site the song is on" allow="autoplay; encrypted-media"></iframe>
+    <div id="liCover"><p id="liWait" role="status">Setting the volume…</p>
+      <p id="liNo" class="hide" role="status">TAPE cannot turn this player down here, so it does not play inside TAPE.</p></div></div>
+  <div class="actions"><button id="liGet" class="primary">Get</button><a id="liOut" class="btn" target="_blank" rel="noopener">Open on its site</a><button id="liClose">Close</button></div>
 </dialog>
 
 <dialog id="speedDialog">
@@ -311,7 +313,9 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
       <label><input type="radio" name="theme" value="light"> Day</label></div>
     <div class="group"><b>Sound</b>
       <label><input type="checkbox" id="levelOn"> Even out loudness <span class="dim">(songs measured on the PC play at a similar level)</span></label>
-      <p id="volNow" class="dim" role="status"></p></div>
+      <p id="volNow" class="dim" role="status"></p>
+      <button id="volTest" type="button">Check the volume on this device</button> <span id="volTestSays" role="status"></span>
+      <span id="volAsk" class="hide"><button id="volYes" type="button">Yes</button> <button id="volNo" type="button">No, about the same</button></span></div>
     <div class="group"><b>Size</b>
       <label><input type="radio" name="size" value="auto"> Auto</label>
       <label><input type="radio" name="size" value="compact"> Compact</label>

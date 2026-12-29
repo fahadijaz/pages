@@ -910,3 +910,7 @@ body:not(.np) #queueBtn { display: inline-flex !important; }
 #movedBar > span { flex: 1 1 14em; min-width: 0; }
 #cleanOwn.warn { color: var(--danger, #c0392b); font-weight: 600; }
 #movedBar .btn, #movedBar button { flex: none; min-height: var(--ctl-s); }
+/* a player of another site stays covered until it has taken TAPE's volume */
+#liBox { position: relative; }
+#liCover { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; background: var(--card); border-radius: var(--r); }
+#liCover.hide { display: none; }
