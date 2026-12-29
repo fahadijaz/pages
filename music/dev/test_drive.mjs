@@ -86,4 +86,11 @@ assert.equal(movedLink("https://new.example/tape/", { origin: "https://new.examp
 assert.equal(movedLink("https://new.example/tape/", { origin: "https://new.example", pathname: "/tape/index.html" }), "");
 assert.equal(movedLink("", oldPage), ""); assert.equal(movedLink(undefined, oldPage), "");
 assert.equal(movedLink("http://new.example/tape/", oldPage), ""); assert.equal(movedLink("javascript:alert(1)", oldPage), "");
+// a moved address carries the device's sound and look in the link; an ordinary setup link has none
+{
+  const cfg = { clientId: "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com", folderId: "1AbCdEfGhIjKlMnOpQrStUvWxYz012345", folderName: "Music", email: "" };
+  assert.equal(decodeSetup(encodeSetup(cfg)).device, undefined);
+  const link = movedLink("https://new.example/tape/", { origin: "https://old.example", pathname: "/music/" }, { ...cfg, device: { volume: 0.3, level: "on" } });
+  assert.deepEqual(decodeSetup(link.split("#setup=")[1]).device, { volume: 0.3, level: "on" });
+}
 console.log("drive: all checks passed");

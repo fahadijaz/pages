@@ -9,7 +9,7 @@ import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
 import { failedHelp, embedUrl, shazamShare, lookupUrl } from "./find.js";
-import { rankLists, noteUse } from "./playback.js";
+import { rankLists, noteUse, TYPICAL_MIN, typicalLevel, levelFor, deviceCarry } from "./playback.js";
 import { range, withRange, moveCursor, edgeSpeed } from "./select.js";
 import { Tracker, follow as followFinger, decide, settleMs, COMMIT_SPEED } from "./motion.js";
 import { TAP_GUARD_MS, tapCounts, RESUME_MIN_S, resumes, notePosition, resumeAt, kindOf, KINDS, SPEEDS, SPEED_MIN, SPEED_MAX, SPEED_STEP, clampSpeed, speedLabel } from "./playback.js";
@@ -2153,6 +2153,7 @@ function inLibrary(song) { const k = songKey(song.artist, song.title); return st
 function playSample(song) {
   if (find.previewing === song.preview) { if (find.preview.paused) find.preview.play().catch(() => {}); else find.preview.pause(); return; }
   player.pause(); find.previewing = song.preview; find.previewTitle = `${song.title} · ${song.artist}`; find.preview.src = song.preview;
+  find.preview.volume = Math.max(0, Math.min(1, userVolume * (levelOn ? typicalNow() : 1))); find.preview.muted = player.muted;   // a sample is never louder than the songs
   find.sampleList = (artistView.tab === "more" && $("artistDialog").open) ? artistView.more : sortedFind(find.tab === "top" ? find.top : find.results);
   find.preview.play().catch(() => { toast("The sample cannot be played here"); stopPreview(); renderFind(); });
   renderFind(); if ($("artistDialog").open) renderArtist();
@@ -3452,23 +3453,34 @@ $("arQueue").onclick = () => addToQueue(artistSongs(artistView.name).map((s) => 
 $("arShow").onclick = () => { $("artistDialog").close(); showArtist(artistView.name); };
 
 // ---------- volume (computers; phones use their own buttons) ----------
-const TARGET_LUFS = -14;                 // songs louder than this are turned down to it (quieter ones play at full volume)
 let userVolume = 1, levelOn = true;
-const levelFrom = (lufs) => Math.min(1, Math.pow(10, (TARGET_LUFS - lufs) / 20));
-/** The usual level of this library: a song not measured yet plays like a typical measured one, not louder than all of them. */
-function typicalLevel() {
-  const known = state.all.filter((s) => typeof s.lufs === "number").map((s) => levelFrom(s.lufs)).sort((a, b) => a - b);
-  return known.length >= TYPICAL_MIN ? known[Math.floor(known.length / 2)] : UNMEASURED_LEVEL;
+let typicalKept = null;                    // the library's usual level as last worked out, kept on the device
+const held = { id: "", level: null };      // the level the playing item started with: it keeps it whatever the library does meanwhile
+function typicalNow() {
+  const t = typicalLevel(state.all.map((s) => s.lufs), typicalKept);
+  if (state.all.length && t !== typicalKept && state.all.filter((s) => typeof s.lufs === "number").length >= TYPICAL_MIN) { typicalKept = t; settings.set("typicalLevel", t); }
+  return t;
 }
-const TYPICAL_MIN = 5, UNMEASURED_LEVEL = 0.6;              // 0.6 ≈ −4.4 dB, what most current songs get
-function levelOf(song) {
-  if (!levelOn || !song) return 1;
-  return typeof song.lufs === "number" ? levelFrom(song.lufs) : typicalLevel();
+function levelNow() {
+  if (held.id !== state.current) { held.id = state.current || ""; held.level = null; }
+  const level = levelFor(levelOn, state.byId.get(state.current), typicalNow(), held.level);
+  if (levelOn && state.current) held.level = level;
+  return level;
 }
-/** The only place the player's volume is set. Never above the volume the user chose. */
+/** The only place the player's volume is set. Never above the volume the user chose, and never at full because a song is not known. */
 function applyVolume() {
-  const want = Math.max(0, Math.min(1, userVolume * levelOf(state.byId.get(state.current))));
+  const want = Math.max(0, Math.min(1, userVolume * levelNow()));
   if (Math.abs(player.volume - want) > 0.001) player.volume = want;
+  showVolumeNow();
+}
+/** Settings: what the volume is made of right now, and whether this browser obeys a page at all (iPhones do not). */
+let volumeObeyed = null;
+function showVolumeNow() {
+  const el = $("volNow"); if (!el || !$("setDialog").open) return;
+  if (volumeObeyed === null) { try { const a = new Audio(); a.volume = 0.5; volumeObeyed = Math.abs(a.volume - 0.5) < 0.01; } catch (e) { volumeObeyed = false; } }
+  const level = levelNow(), pct = (v) => Math.round(v * 100) + "%";
+  el.textContent = `Now: your volume ${pct(userVolume)} × this song ${pct(level)} = ${pct(userVolume * level)}${player.muted ? " (muted)" : ""}. `
+    + (volumeObeyed ? "This browser lets TAPE set that." : "This browser does not let a page set the volume, so only the device's own volume counts here.");
 }
 for (const ev of ["loadedmetadata", "playing", "ratechange"]) player.addEventListener(ev, applyVolume);   // a new file or a browser reset: set it again
 function setVolume(v, quiet) {
@@ -3483,7 +3495,7 @@ function showVolume() {
 function toggleMute() { player.muted = !player.muted; settings.set("muted", player.muted); showVolume(); toast(player.muted ? "Muted" : "Sound on"); }
 $("volume").addEventListener("input", () => setVolume($("volume").value / 100, true));
 $("mute").onclick = toggleMute;
-settings.get("volume", 1).then((v) => { userVolume = v; applyVolume(); return settings.get("muted", false); }).then((m) => { player.muted = m; showVolume(); });
+settings.get("typicalLevel", null).then((t) => { typicalKept = t; return settings.get("volume", 1); }).then((v) => { userVolume = v; applyVolume(); return settings.get("muted", false); }).then((m) => { player.muted = m; showVolume(); });
 try { levelOn = localStorage.getItem("level") !== "off"; } catch (e) { /* default on */ }
 $("levelOn").checked = levelOn;
 $("levelOn").onchange = () => { levelOn = $("levelOn").checked; try { localStorage.setItem("level", levelOn ? "on" : "off"); } catch (e) { /* this visit */ } applyVolume(); };
@@ -3523,6 +3535,7 @@ function applyTheme(choice) {
   document.querySelector('meta[name="theme-color"]').content = THEME_BG[shown];
   for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === (choice || "auto");
 }
+function stored(key) { try { return localStorage.getItem(key) || ""; } catch (e) { return ""; } }
 function savedTheme() { try { return localStorage.getItem("theme") || "auto"; } catch (e) { return "auto"; } }
 for (const r of document.querySelectorAll('input[name="theme"]')) {
   r.onchange = () => { try { localStorage.setItem("theme", r.value); } catch (e) { /* kept for this visit only */ } applyTheme(r.value); };
@@ -4396,6 +4409,7 @@ function openSettings(tab) {
   renderSettings();
   settingsTab(tab || (source === local && !state.all.length ? "setup" : "main"));
   if (!$("setDialog").open) $("setDialog").showModal();
+  showVolumeNow();
 }
 // ---------- this device: its name (for the PC's activity log) and installing the page as an app ----------
 let deviceName = "";
@@ -4537,13 +4551,22 @@ async function start() {
     const got = decodeSetup(setup[1]);
     if (got) {
       if (got.clientId !== cloud.clientId) driveToken = null;
+      const dev = deviceCarry(got.device); delete got.device;
       Object.assign(cloud, got, { mode: "drive" }); await saveCloud(); await settings.set("driveToken", driveToken);
+      if (await settings.get("volume", null) === null) {            // a device new at this address sounds and looks as it did at the old one
+        if ("muted" in dev) { player.muted = dev.muted; await settings.set("muted", dev.muted); }
+        if ("volume" in dev) setVolume(dev.volume, true);
+        for (const k of ["level", "theme", "size"]) if (dev[k]) { try { localStorage.setItem(k, dev[k]); } catch (e) { /* this visit */ } }
+        if (dev.level) { levelOn = dev.level !== "off"; $("levelOn").checked = levelOn; applyVolume(); }
+      }
       toast("Google Drive set up. Sign in to see your music.");
     } else toast("That setup link is not complete");
   }
   // This copy of the player has moved (its site says where): offer the new address, with the Google set-up in the link.
   // Never by itself: what a browser stores belongs to an address, and the person decides when this device moves.
-  const newHome = movedLink(site.movedTo, location, cloud);
+  const carry = deviceCarry({ volume: await settings.get("volume", 1), muted: await settings.get("muted", false),
+    level: stored("level"), theme: stored("theme"), size: stored("size") });
+  const newHome = movedLink(site.movedTo, location, { ...cloud, device: carry });
   if (newHome && !sessionStorage.getItem("movedLater")) {
     $("movedTo").textContent = newHome.replace(/^https:\/\//, "").replace(/#.*$/, "").replace(/\/$/, "");
     $("movedGo").href = newHome; $("movedBar").classList.remove("hide");

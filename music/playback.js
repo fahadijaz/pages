@@ -64,3 +64,43 @@ export function rankLists(lists, use = {}) {
 export function noteUse(use, id, now = Date.now()) {
   return { ...use, [id]: { count: ((use[id] || {}).count || 0) + 1, last: now } };
 }
+
+// ---------- loudness: how far a song is turned down ----------
+export const TARGET_LUFS = -14;            // songs louder than this are turned down to it (quieter ones play at full volume)
+export const TYPICAL_MIN = 5;              // this many measured songs make a "typical" level
+export const UNMEASURED_LEVEL = 0.6;       // ≈ −4.4 dB, what most current songs get: used when nothing better is known
+/** The share of the chosen volume a song with this loudness plays at (never above 1). */
+export const levelFrom = (lufs) => Math.min(1, Math.pow(10, (TARGET_LUFS - lufs) / 20));
+/**
+ * The usual level of a library: the middle of its measured songs. With too few measured (a new device, a list that
+ * could not be read) the level remembered from last time, else UNMEASURED_LEVEL. Never 1 by default.
+ */
+export function typicalLevel(lufsValues, remembered) {
+  const known = (lufsValues || []).filter((v) => typeof v === "number" && isFinite(v)).map(levelFrom).sort((a, b) => a - b);
+  if (known.length >= TYPICAL_MIN) return known[Math.floor(known.length / 2)];
+  return typeof remembered === "number" && remembered > 0 && remembered <= 1 ? remembered : UNMEASURED_LEVEL;
+}
+/**
+ * The level for the item that is playing.
+ *
+ * `song` is what the library knows about it now, or null when the library no longer lists it (signed out, a list that
+ * could not be read, a file removed while it plays). `held` is the level this same item started with. A playing item
+ * keeps its level; an unknown item gets the typical level. Only "levelling off" gives 1.
+ */
+export function levelFor(on, song, typical, held) {
+  if (!on) return 1;
+  if (song && typeof song.lufs === "number" && isFinite(song.lufs)) return levelFrom(song.lufs);
+  if (typeof held === "number" && held > 0 && held <= 1) return held;
+  return typical;
+}
+/** What a device carries to a new address so it sounds and looks the same there. Only known keys, checked values. */
+export function deviceCarry(o) {
+  const out = {};
+  if (!o || typeof o !== "object") return out;
+  if (typeof o.volume === "number" && o.volume >= 0 && o.volume <= 1) out.volume = Math.round(o.volume * 100) / 100;
+  if (typeof o.muted === "boolean") out.muted = o.muted;
+  if (o.level === "on" || o.level === "off") out.level = o.level;
+  if (["auto", "dark", "light"].includes(o.theme)) out.theme = o.theme;
+  if (typeof o.size === "string" && /^[a-z]{1,12}$/.test(o.size)) out.size = o.size;
+  return out;
+}

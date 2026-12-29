@@ -65,7 +65,7 @@ export function folderIdFrom(text) {
 
 /** Setup shared with another device: client ID and folder, as text for a link. */
 export function encodeSetup(o) {
-  const json = JSON.stringify({ c: o.clientId || "", f: o.folderId || "", n: o.folderName || "", e: o.email || "" });
+  const json = JSON.stringify({ c: o.clientId || "", f: o.folderId || "", n: o.folderName || "", e: o.email || "", ...(o.device && Object.keys(o.device).length ? { d: o.device } : {}) });
   return btoa(unescape(encodeURIComponent(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 export function decodeSetup(text) {
@@ -75,7 +75,7 @@ export function decodeSetup(text) {
     const o = JSON.parse(decodeURIComponent(escape(atob(s))));
     if (!looksLikeClientId(o.c)) return null;
     const email = /^[^\s@]+@[^\s@]+$/.test(o.e || "") ? o.e : "";
-    return { clientId: o.c, folderId: folderIdFrom(o.f), folderName: String(o.n || "").slice(0, 200), email };
+    return { clientId: o.c, folderId: folderIdFrom(o.f), folderName: String(o.n || "").slice(0, 200), email, ...(o.d && typeof o.d === "object" ? { device: o.d } : {}) };
   } catch (e) { return null; }
 }
 
