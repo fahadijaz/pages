@@ -53,7 +53,7 @@
 [data-ui="v2"] .v2MorePanel > .pick { max-width: 46vw; }
 
 /* ---------- rows: cover, title, artist, heart; the rest is under ⋮ ---------- */
-[data-ui="v2"] .row:not(.tile) .chip:not(.long):not(.kept), [data-ui="v2"] .row:not(.tile) .dur { display: none; }
+[data-ui="v2"]:not([data-controls="full"]) .row:not(.tile) .chip:not(.long):not(.kept), [data-ui="v2"]:not([data-controls="full"]) .row:not(.tile) .dur { display: none; }
 /* with a mouse there is room for "add to a playlist" on every row; on touch it is in the song menu */
 @media not ((hover: hover) and (pointer: fine)) { [data-ui="v2"] .row:not(.tile) [data-act="add"] { display: none; } }
 [data-ui="v2"] .row:not(.tile) [data-act="add"] { color: var(--dim); }
@@ -68,14 +68,14 @@
   backdrop-filter: saturate(180%) blur(22px); -webkit-backdrop-filter: saturate(180%) blur(22px); grid-template-columns: minmax(0, 1fr) auto; }
 [data-ui="v2"] body:not(.np) footer.idle { display: none; }
 [data-ui="v2"] body:not(.np) #scroller { padding-bottom: calc(var(--v2-mini) + 28px); }
-[data-ui="v2"] body:not(.np) footer #seek { position: absolute; left: 20px; right: 20px; bottom: 3px; width: auto; height: 3px; min-height: 0; margin: 0; padding: 0;
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #seek { position: absolute; left: 20px; right: 20px; bottom: 3px; width: auto; height: 3px; min-height: 0; margin: 0; padding: 0;
   pointer-events: none; -webkit-appearance: none; appearance: none; background: transparent; }
-[data-ui="v2"] body:not(.np) footer #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 0; height: 0; border: 0; box-shadow: none; }
-[data-ui="v2"] body:not(.np) footer #seek::-moz-range-thumb { width: 0; height: 0; border: 0; }
-[data-ui="v2"] body:not(.np) footer #npExpand, [data-ui="v2"] body:not(.np) footer #npFav, [data-ui="v2"] body:not(.np) footer #npTime,
-[data-ui="v2"] body:not(.np) footer #prev, [data-ui="v2"] body:not(.np) footer .controls .step, [data-ui="v2"] body:not(.np) footer #shuffle,
-[data-ui="v2"] body:not(.np) footer #repeat, [data-ui="v2"] body:not(.np) footer .volume, [data-ui="v2"] body:not(.np) footer #lyricsBtn,
-[data-ui="v2"] body:not(.np) footer #npAdd, [data-ui="v2"] body:not(.np) footer #speedBtn, [data-ui="v2"] body:not(.np) footer #npStation { display: none !important; }
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 0; height: 0; border: 0; box-shadow: none; }
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #seek::-moz-range-thumb { width: 0; height: 0; border: 0; }
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #npExpand, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #npFav, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #npTime,
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #prev, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer .controls .step, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #shuffle,
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #repeat, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer .volume, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #lyricsBtn,
+[data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #npAdd, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #speedBtn, [data-ui="v2"]:not([data-controls="full"]) body:not(.np) footer #npStation { display: none !important; }
 [data-ui="v2"] body:not(.np) footer #queueBtn { display: inline-flex !important; }
 [data-ui="v2"] body:not(.np) footer #npCover { width: calc(var(--v2-mini) - 16px); height: calc(var(--v2-mini) - 16px); border-radius: 12px; }
 [data-ui="v2"] body:not(.np) footer #play { width: calc(var(--v2-mini) - 16px); height: calc(var(--v2-mini) - 16px); min-height: 0; background: var(--txt); color: var(--bg); }
@@ -169,7 +169,7 @@
   [data-ui="v2"] .v2Top { grid-row: 1; grid-column: 2; }
   [data-ui="v2"] #v2SearchBtn { display: inline-grid; }
   [data-ui="v2"] .gtabs button { font-size: 19px; padding: 0 24px; }
-  [data-ui="v2"] #add { display: none; }                     /* songs are added from the phone or the PC, not while driving */
+  [data-ui="v2"]:not([data-controls="full"]) #add { display: none; }                     /* songs are added from the phone or the PC, not while driving */
   [data-ui="v2"] #rows { margin: 0 22px; }
   [data-ui="v2"] .row.tile { padding: 10px; }
   [data-ui="v2"] .bar.sub { padding: 0 4px; }
@@ -212,3 +212,22 @@
 /* on the PC the add button opens the music folder's settings and is called "Library": a pill with its word */
 [data-ui="v2"] .v2Actions > #add.noPlus { width: auto; min-width: 0; padding: 0 16px; border-radius: 999px; }
 [data-ui="v2"] #add.noPlus .words { display: inline; font-size: var(--fs-s); font-weight: 600; }
+
+/* ==========================================================================
+   All controls (Settings, Controls; the standard): what the calm look keeps behind ⋯ is on the screen, in the same style.
+   The calm rules above are written for :not([data-controls="full"]).
+   ========================================================================== */
+[data-controls="full"] body:not(.np) footer { padding-top: 2px; }
+[data-controls="full"] body:not(.np) footer #seek { grid-column: 1 / -1; height: 24px; }
+[data-controls="full"] body:not(.np) #scroller { padding-bottom: calc(var(--v2-mini) + 56px); }
+[data-controls="full"] body:not(.np) footer #npStation, [data-controls="full"] body:not(.np) footer #speedBtn { display: none; }
+[data-controls="full"] .row .artist .by { text-decoration: underline dotted; text-underline-offset: 3px; }
+[data-ui="v2"][data-controls="full"] body.np #v2NpMore { display: none; }
+[data-ui="v2"][data-controls="full"] body.np #lyricsBtn { grid-column: 1 / 8; } [data-ui="v2"][data-controls="full"] body.np #speedBtn { grid-column: 8 / 16; }
+[data-ui="v2"][data-controls="full"] body.np #npStation { grid-column: 16 / 24; } [data-ui="v2"][data-controls="full"] body.np #queueBtn { grid-column: 24 / 31; }
+[data-ui="v2"][data-controls="full"] body.np footer .controls .volume { grid-column: 1 / -1; width: 100%; }
+[data-ui="v2"][data-controls="full"] body.np footer .controls #volume { flex: 1; max-width: none; }
+@media (pointer: coarse) and (min-width: 1000px) {
+  [data-ui="v2"][data-controls="full"] body.np #npTimeS { display: block; font-size: 15px; }
+  [data-ui="v2"][data-controls="full"] body.np footer.more #npCover { width: min(100%, 25vh); }
+}

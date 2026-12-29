@@ -102,6 +102,7 @@ export function deviceCarry(o) {
   if (o.strong === true) out.strong = true;
   if (o.level === "on" || o.level === "off") out.level = o.level;
   if (["auto", "dark", "light"].includes(o.theme)) out.theme = o.theme;
+  if (o.controls === "full" || o.controls === "calm") out.controls = o.controls;
   if (typeof o.size === "string" && /^[a-z]{1,12}$/.test(o.size)) out.size = o.size;
   return out;
 }

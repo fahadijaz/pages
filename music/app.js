@@ -3570,6 +3570,14 @@ for (const r of document.querySelectorAll('input[name="theme"]')) {
   r.onchange = () => { try { localStorage.setItem("theme", r.value); } catch (e) { /* kept for this visit only */ } applyTheme(r.value); };
 }
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyTheme(savedTheme()));
+/** All controls on the screen, or the calm look that keeps most of them under ⋯. */
+function applyControls(choice) {
+  if (choice === "calm") delete document.documentElement.dataset.controls; else document.documentElement.dataset.controls = "full";
+  for (const r of document.querySelectorAll('input[name="controls"]')) r.checked = r.value === (choice === "calm" ? "calm" : "full");
+}
+for (const r of document.querySelectorAll('input[name="controls"]'))
+  r.onchange = () => { try { localStorage.setItem("controls", r.value); } catch (e) { /* this visit only */ } applyControls(r.value); refreshHeights(); };
+applyControls(stored("controls"));
 function applySize(choice) {
   if (choice === "compact" || choice === "large") document.documentElement.dataset.size = choice; else delete document.documentElement.dataset.size;
   for (const r of document.querySelectorAll('input[name="size"]')) r.checked = r.value === (choice || "auto");
@@ -4586,7 +4594,7 @@ async function start() {
       if ("volume" in dev && (!guard.chosen || dev.volume < guard.master)) { guard.setMaster(dev.volume); await settings.set("volume", dev.volume); }
       if (dev.muted) { guard.setMuted(true); await settings.set("muted", true); }
       if (dev.strong) guard.setStrong(true);
-      for (const k of ["level", "theme", "size"]) if (dev[k] && !stored(k)) { try { localStorage.setItem(k, dev[k]); } catch (e) { /* this visit */ } if (k === "level") { levelOn = dev.level !== "off"; $("levelOn").checked = levelOn; } }
+      for (const k of ["level", "theme", "size", "controls"]) if (dev[k] && !stored(k)) { try { localStorage.setItem(k, dev[k]); } catch (e) { /* this visit */ } if (k === "level") { levelOn = dev.level !== "off"; $("levelOn").checked = levelOn; } }
       applyVolume();
       toast("Google Drive set up. Sign in to see your music.");
     } else toast("That setup link is not complete");
@@ -4594,7 +4602,7 @@ async function start() {
   // This copy of the player has moved (its site says where): offer the new address, with the Google set-up in the link.
   // Never by itself: what a browser stores belongs to an address, and the person decides when this device moves.
   const homeLink = () => movedLink(site.movedTo, location, { ...cloud, device: deviceCarry({ volume: guard.master, muted: guard.muted, strong: guard.strong,
-    level: stored("level"), theme: stored("theme"), size: stored("size") }) });
+    level: stored("level"), theme: stored("theme"), size: stored("size"), controls: stored("controls") }) });
   const newHome = homeLink();
   if (newHome && !sessionStorage.getItem("movedLater")) {
     $("movedTo").textContent = newHome.replace(/^https:\/\//, "").replace(/#.*$/, "").replace(/\/$/, "");

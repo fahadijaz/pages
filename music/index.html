@@ -15,6 +15,7 @@
 <script>try { var t = localStorage.getItem("theme"), z = localStorage.getItem("size"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   if (z === "compact" || z === "large") document.documentElement.dataset.size = z; } catch (e) {}
 document.documentElement.dataset.ui = "v2";
+try { if (localStorage.getItem("controls") !== "calm") document.documentElement.dataset.controls = "full"; } catch (e) { document.documentElement.dataset.controls = "full"; }
 try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right"); } catch (e) {}</script>
 </head>
 <body>
@@ -316,6 +317,9 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
       <p id="volNow" class="dim" role="status"></p>
       <button id="volTest" type="button">Check the volume on this device</button> <span id="volTestSays" role="status"></span>
       <span id="volAsk" class="hide"><button id="volYes" type="button">Yes</button> <button id="volNo" type="button">No, about the same</button></span></div>
+    <div class="group"><b>Controls</b>
+      <label><input type="radio" name="controls" value="full"> All on the screen</label>
+      <label><input type="radio" name="controls" value="calm"> Calm <span class="dim">(the rest under ⋯)</span></label></div>
     <div class="group"><b>Size</b>
       <label><input type="radio" name="size" value="auto"> Auto</label>
       <label><input type="radio" name="size" value="compact"> Compact</label>

@@ -20,8 +20,11 @@
   if (both && at && left) { new MutationObserver(times).observe(both, { childList: true, characterData: true, subtree: true }); times(); }
 
   var foot = $("player"), more = $("v2NpMore");
-  function setMore(open) { foot.classList.toggle("more", open); more.setAttribute("aria-expanded", String(open)); }
+  // With all controls on the screen there is no ⋯: what it would open stays open.
+  function setMore(open) { open = open || document.documentElement.dataset.controls === "full"; foot.classList.toggle("more", open); more.setAttribute("aria-expanded", String(open)); }
   if (foot && more) {
+    setMore(false);
+    new MutationObserver(function () { setMore(false); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-controls"] });
     more.addEventListener("click", function () { setMore(!foot.classList.contains("more")); });
     new MutationObserver(function () { if (!document.body.classList.contains("np")) { setMore(false); } }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   }
