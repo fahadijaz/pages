@@ -6,6 +6,7 @@ import { songs as songStore, covers, audio as audioStore, settings, space, prote
 import { readTags, fromFileName } from "./tags.js";
 import { groupKeys } from "./library.js";
 import { GROUPS, groupsOf, SORTS, view, nextId, previousId, clock, size, songKey, languageCounts, applyDesktopData, m3u, playlists, listsFromFiles, listsToFiles } from "./library.js";
+import { diff as listDiff, apply as listApply, push as listPush } from "./listsync.js";
 import { classify, buildProfile, colorFor } from "./language.js";
 import * as YT from "./youtube.js";
 import { peaksFrom, fakePeaks, packPeaks, unpackPeaks, waveLayout, scrubTime, WAVE_BARS, BAR } from "./wave.js";
@@ -134,8 +135,11 @@ const local = {
     await songStore.put(song);
   },
   async remove(song) { await Promise.all([audioStore.remove(song.id), covers.remove(song.id), songStore.remove(song.id)]); },
-  loadLists: () => settings.get("playlists", []),
-  saveLists: (list) => settings.set("playlists", list),
+  // Playlists (see listsync.js): readLists throws when they could not be read, and never answers "none" for that.
+  listsKey: "ids", listsWhere: () => "browser",
+  listsFrom: (stored) => stored.filter((p) => p && p.id && Array.isArray(p.ids)), listsTo: (list) => list,
+  async readLists() { const lists = await settings.get("playlists", []); if (!Array.isArray(lists)) throw new Error("the playlists kept in this browser cannot be read"); return { lists }; },
+  writeLists: (lists) => settings.set("playlists", lists),
 };
 const desktop = {
   name: "desktop", folder: "",
@@ -152,19 +156,19 @@ const desktop = {
     Object.assign(song, await r.json());
   },
   async remove() { throw new Error("Songs on the PC are removed with the desktop app."); },
-  async loadLists() {
-    let stored = [];
-    try { const r = await fetch("api/playlists", { cache: "no-store" }); if (r.ok) stored = (await r.json()).playlists || []; } catch (e) { /* none yet */ }
-    if (!stored.length) {                                   // playlists made before they were kept as a file on the PC
-      const old = await settings.get("playlistsPc", []);
-      if (old.length) { await this.saveLists(old); await settings.set("playlistsPc", []); return old; }
-    }
-    return listsFromFiles(stored, state.all);
+  listsKey: "files", listsWhere: () => "desktop",
+  listsFrom: (stored) => listsFromFiles(stored, state.all), listsTo: (list) => listsToFiles(list, state.all),
+  async readLists() {
+    const r = await fetch("api/playlists", { cache: "no-store" });
+    if (!r.ok) { let why = "the PC answered " + r.status; try { why = (await r.json()).error || why; } catch (e) { /* no reason given */ } throw new Error(why); }
+    const lists = (await r.json()).playlists;
+    if (!Array.isArray(lists)) throw new Error("the PC's answer was not a list of playlists");
+    return { lists };
   },
-  async saveLists(list) {
+  async writeLists(lists) {
     const r = await fetch("api/playlists", { method: "POST", headers: { "Content-Type": "application/json" },
-                                             body: JSON.stringify({ playlists: listsToFiles(list, state.all), profile: people.me?.id || "" }) });
-    if (!r.ok) throw new Error("not saved");
+                                             body: JSON.stringify({ playlists: lists, profile: people.me?.id || "" }) });
+    if (!r.ok) { let why = "the PC answered " + r.status; try { why = (await r.json()).error || why; } catch (e) { /* no reason given */ } throw new Error(why); }
   },
 };
 
@@ -346,20 +350,40 @@ const drive = {
     await d.put(this.boxId, `${Date.now()}-${newId().slice(0, 8)}.json`, JSON.stringify(items.length === 1 ? items[0] : { requests: items }));
   },
   async remove() { throw new Error("Songs in Google Drive are removed on the PC or in Drive."); },
-  async loadLists() {
-    if (!this.playerId) return [];
-    const d = await api(), f = await d.child(this.playerId, "playlists.json");
+  listsKey: "files", listsWhere: () => "drive:" + cloud.folderId,
+  listsFrom: (stored) => listsFromFiles(stored, state.all), listsTo: (list) => listsToFiles(list, state.all),
+  /** The stored playlists. Throws whenever they could not be read; "none yet" only when Drive itself says there is no such file. */
+  async readLists() {
+    if (!cloud.folderId) throw new Error("choose your music folder in Settings");
+    const d = await api();
+    if (!this.playerId) this.playerId = (await d.child(cloud.folderId, PLAYER_DIR, true))?.id || null;
+    if (!this.playerId) return { lists: [] };
+    let f = await d.child(this.playerId, LISTS_FILE);
+    if (!f && this.listsId) {                 // a search can miss a file made a moment ago: ask for the one known here by its id
+      try { const m = await d.meta(this.listsId); if (!m.trashed) f = m; } catch (e) { if (e.status !== 404) throw e; }
+    }
     this.listsId = f ? f.id : "";
-    if (!f) return [];
-    try { return listsFromFiles((await d.json(f.id)).playlists || [], state.all); } catch (e) { return []; }
+    if (!f) return { lists: [] };
+    const text = await (await d.get(f.id)).text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { /* half written, or damaged */ }
+    if (!data || typeof data !== "object" || Array.isArray(data) || ("playlists" in data && !Array.isArray(data.playlists))) throw new Error("the playlist file in Drive cannot be understood right now");
+    return { lists: data.playlists || [], data, text, id: f.id };
   },
-  async saveLists(list) {
+  /** Write the playlists. seen is what readLists gave: the rest of the file is kept, and the file as it was is copied once first. */
+  async writeLists(lists, seen) {
     const d = await api();
     if (!this.playerId) this.playerId = await d.folder(cloud.folderId, PLAYER_DIR);
-    const text = JSON.stringify({ updated: new Date().toISOString(), playlists: listsToFiles(list, state.all) }, null, 1);
-    this.listsId = await d.put(this.playerId, "playlists.json", text, "application/json", this.listsId || "");
+    const copied = "listsCopied:" + cloud.folderId;
+    if (seen.text && !(await settings.get(copied, false))) {
+      await d.put(this.playerId, `playlists-before-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}-${String(deviceId || newId()).slice(0, 6)}.json`, seen.text);
+      await settings.set(copied, true);
+    }
+    const text = JSON.stringify({ ...(seen.data || {}), updated: new Date().toISOString(), playlists: lists }, null, 1);
+    this.listsId = await d.put(this.playerId, LISTS_FILE, text, "application/json", seen.id || "");
   },
 };
+const LISTS_FILE = "playlists.json";
 /** Read covers of Drive songs from the start of their files, three at a time. */
 function pumpCovers() {
   while (coverJobs < 3 && driveCovers.length) {
@@ -1088,10 +1112,75 @@ function makeList(list, id, name) {
 }
 const canSeeList = (pl) => People.canSee(pl, people.me?.id || "", people.admin);
 const canEditList = (pl) => People.canEdit(pl, people.me?.id || "", people.admin);
-async function saveLists(list) {
-  state.lists = list;
-  try { await source.saveLists(list); } catch (e) { toast("Playlists not saved: " + e.message); }
+/**
+ * Playlists are never written from memory as a whole. A change becomes small steps (listsync.js) that are kept on the device
+ * until they are in the stored playlists: each save reads the stored playlists again, applies only this device's steps,
+ * writes, and reads once more. Steps already sent are checked again for a short while, because a device that read just
+ * before our write can still write over it.
+ */
+const LIST_RECHECK_MS = 4000, LIST_SETTLED_MS = 20000, LIST_SENT_KEEP_MS = 600000;
+const listSync = { ops: [], sent: [], read: false, chain: Promise.resolve(), timer: 0, where: "" };
+const listKeys = () => ({ ops: "listOps:" + listSync.where, sent: "listSent:" + listSync.where, seen: "listsSeen:" + listSync.where });
+/** One round: read the stored playlists, bring in this device's steps, show the result. Rounds never overlap. */
+function sendLists() {
+  const run = async () => {
+    const src = source, key = src.listsKey, sending = listSync.ops.slice(), at = Date.now();
+    const got = await listPush({ read: () => src.readLists(), write: (lists, seen) => src.writeLists(lists, seen) },
+                               [...listSync.sent.flatMap((x) => x.ops), ...sending], key);
+    listSync.read = true;
+    listSync.ops = listSync.ops.slice(sending.length);
+    listSync.sent = got.refused ? [] : listSync.sent.filter((x) => at - x.at < LIST_SETTLED_MS).concat(sending.length ? [{ ops: sending, at }] : []);
+    const k = listKeys();
+    await Promise.all([settings.set(k.ops, listSync.ops), settings.set(k.sent, listSync.sent), settings.set(k.seen, got.lists)]);
+    const shown = JSON.stringify(state.lists);
+    state.lists = src.listsFrom(listApply(got.lists, listSync.ops, key));
+    if (got.refused) toast("The PC did not take that playlist change");
+    clearTimeout(listSync.timer);
+    if (listSync.sent.length) {
+      const young = listSync.sent.some((x) => Date.now() - x.at < LIST_RECHECK_MS);
+      listSync.timer = setTimeout(quietLists, young ? LIST_RECHECK_MS : LIST_SETTLED_MS);
+    }
+    return JSON.stringify(state.lists) !== shown;
+  };
+  const next = listSync.chain.then(run, run);
+  listSync.chain = next.catch(() => {});
+  return next;
 }
+async function saveLists(list) {
+  const ops = listDiff(source.listsTo(state.lists), source.listsTo(list), source.listsKey);
+  state.lists = list;
+  if (!ops.length) return;
+  listSync.ops.push(...ops);
+  try { await settings.set(listKeys().ops, listSync.ops); } catch (e) { /* kept in memory for this visit */ }
+  try { await sendLists(); }
+  catch (e) { toast("Playlists not saved yet (" + e.message + "). The change is kept on this device and sent later."); }
+}
+/** At start, and when the music folder changes: the stored playlists, with this device's waiting steps on top. */
+async function loadLists() {
+  listSync.where = source.listsWhere(); listSync.read = false;
+  const k = listKeys();
+  listSync.ops = await settings.get(k.ops, []).catch(() => []);
+  listSync.sent = (await settings.get(k.sent, []).catch(() => [])).filter((x) => Date.now() - x.at < LIST_SENT_KEEP_MS);
+  if (source === desktop) {                                 // playlists made before the PC kept them as a file
+    const old = await settings.get("playlistsPc", []).catch(() => []);
+    if (old.length) { listSync.ops.push(...listDiff([], desktop.listsTo(old), "files")); await settings.set(k.ops, listSync.ops); await settings.set("playlistsPc", []); }
+  }
+  try { await sendLists(); }
+  catch (e) {                                               // not read: show what this device saw last, and write nothing until a read works
+    const last = await settings.get(k.seen, []).catch(() => []);
+    state.lists = source.listsFrom(listApply(last, listSync.ops, source.listsKey));
+    if (state.all.length && !(source === drive && !tokenValid(driveToken))) toast("Playlists could not be read (" + e.message + "). Showing the ones this device saw last.");
+  }
+}
+/** A round nobody asked for (a check of what was sent, or another try): no message, and never a sign-in screen. */
+function quietLists() {
+  if (source === drive && !tokenValid(driveToken)) return;
+  sendLists().then((changed) => { if (changed) { refresh(false); if ($("listsDialog").open) renderLists(); } },
+                   () => { clearTimeout(listSync.timer); if (listSync.sent.length) listSync.timer = setTimeout(quietLists, LIST_SETTLED_MS); });
+}
+/** Try again what is waiting: playlists not read yet, or steps not sent yet. Called when the page or the connection comes back. */
+function retryLists() { if (listSync.where && (!listSync.read || listSync.ops.length)) quietLists(); }
+addEventListener("online", retryLists);
 function renderLists() {
   const box = $("plList"); box.replaceChildren();
   if (!state.lists.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No playlists yet. Name one below."; box.append(p); }
@@ -3185,8 +3274,9 @@ async function liveCheck() {
     }
   } catch (e) { /* offline or signed out: try again next time */ }
   liveBusy = false;
+  retryLists();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) liveCheck(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { liveCheck(); retryLists(); } });
 
 const DIALOG_LEAVE_MS = 190;
 const finePointer = () => matchMedia("(pointer: fine)").matches && !document.documentElement.dataset.touch;
@@ -4527,7 +4617,7 @@ async function chooseFolder(id, name) {
     if (m.mimeType !== "application/vnd.google-apps.folder" || m.trashed) { toast("That is not a folder in your Drive"); return; }
     cloud.folderId = m.id; cloud.folderName = m.name || name || ""; cloud.mode = "drive"; await saveCloud();
     toast("Music folder: " + cloud.folderName);
-    if (source === drive) { $("setDialog").close(); await reload(); state.lists = await source.loadLists(); refresh(false); } else location.reload();
+    if (source === drive) { $("setDialog").close(); await reload(); await loadLists(); refresh(false); } else location.reload();
   } catch (e) { toast("Could not open that folder: " + e.message); }
 }
 $("dFolderFind").onclick = async () => {
@@ -4676,7 +4766,7 @@ async function start() {
   await restoreView();
   await reload();
   await loadPeople();
-  try { state.lists = await source.loadLists(); } catch (e) { state.lists = []; }
+  await loadLists();
   refresh(false);
   let asked = false; try { asked = !!localStorage.getItem("profileAsked"); } catch (e) { /* private mode */ }
   if (source !== local && !people.me && !asked && people.read && (people.list.length || people.policy.allowNewProfiles)) openWho();   // only once the list was read: never an empty question
