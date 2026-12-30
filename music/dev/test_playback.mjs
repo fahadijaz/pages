@@ -46,4 +46,9 @@ for (const song of [null, undefined, {}, { lufs: NaN }, { lufs: "x" }]) assert.o
 assert.deepEqual(deviceCarry({ volume: 0.304, muted: false, level: "off", theme: "dark", size: "large", other: 1 }), { volume: 0.3, muted: false, level: "off", theme: "dark", size: "large" });
 assert.deepEqual(deviceCarry({ volume: 3, muted: "yes", level: "loud", theme: "<x>", size: "a b" }), {});
 assert.deepEqual(deviceCarry(null), {});
+assert.deepEqual(deviceCarry({ name: " Car ", resume: "all", person: { id: "abcd1234", name: "Anna", colour: "#e5484d", extra: 1 } }),
+  { name: "Car", person: { id: "abcd1234", name: "Anna", colour: "#e5484d" }, resume: "all" });
+assert.deepEqual(deviceCarry({ name: 5, resume: "toString", person: { id: "../x", name: "A" }, places: { a: { t: 0, d: 1, at: 1 }, b: null } }), {});
+const places = Object.fromEntries(Array.from({ length: 30 }, (_, i) => ["k" + i, { t: 60, d: 3600, at: i + 1 }]));
+assert.deepEqual(Object.keys(deviceCarry({ places }).places).length, 20); assert.ok(deviceCarry({ places }).places.k29 && !deviceCarry({ places }).places.k0);
 console.log("playback: all checks passed");

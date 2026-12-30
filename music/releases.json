@@ -1,5 +1,5 @@
 {
- "version": "2.31.0",
+ "version": "2.31.1",
  "date": "2026-12-30",
  "files": [
   "app.css",
@@ -36,6 +36,19 @@
   "youtube.js"
  ],
  "releases": [
+  {
+   "version": "2.31.1",
+   "date": "2026-12-30",
+   "lead": "The last version at the old address, fahadijaz.github.io/pages/music. It keeps playing there but gets no more updates.",
+   "notes": [
+    "The bar \"TAPE has moved\" and About say at the old address that it gets no more updates and where newer versions are.",
+    "Hearts and playlist changes made at the old address that have not been sent yet are named in the bar, so nobody moves too early.",
+    "\"Open it there\" now also takes along who is listening, the device's name and where you stopped in the last 20 long items. What was already chosen at the new address stays.",
+    "The Google steps on the PC show and open the new address instead of the old one.",
+    "On a phone the bars \"TAPE has moved\", \"Continue here\" and \"Continued from\" no longer hide under the small player while a song is loaded.",
+    "\"Add songs\" in an empty library can be read again (it was white on white)."
+   ]
+  },
   {
    "version": "2.31.0",
    "date": "2026-12-30",

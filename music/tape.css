@@ -247,6 +247,8 @@
 #noteBars { flex: none; }
 .noteGap { display: none; }
 [data-ui="v2"] body:not(.np) #player:not(.idle) ~ #noteBars .noteBar:not(.hide) ~ .noteGap { display: block; height: calc(var(--v2-mini) + 22px + env(safe-area-inset-bottom)); }
+[data-ui="v2"] body:not(.np) :is(#movedBar, #handoffBar, #resumeBar):not(.hide) ~ #player:not(.idle) ~ #noteBars .noteGap { display: block; height: calc(var(--v2-mini) + 22px + env(safe-area-inset-bottom)); }
+[data-ui="v2"][data-controls="full"] body:not(.np) :is(#movedBar, #handoffBar, #resumeBar):not(.hide) ~ #player:not(.idle) ~ #noteBars .noteGap,
 [data-ui="v2"][data-controls="full"] body:not(.np) #player:not(.idle) ~ #noteBars .noteBar:not(.hide) ~ .noteGap { height: calc(var(--v2-mini) + 46px + env(safe-area-inset-bottom)); }
 .noteBar { flex: none; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0 8px 6px; padding: 8px 8px 8px var(--pad); background: var(--card);
   border: 1px solid var(--accent); border-radius: var(--r); font-size: var(--fs-s); }

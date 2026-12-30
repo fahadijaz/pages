@@ -93,6 +93,8 @@ export function levelFor(on, song, typical, held) {
   if (typeof held === "number" && held > 0 && held <= 1) return held;
   return typical;
 }
+/** Places in long items that travel in the link: the newest ones (a link cannot hold hundreds). */
+export const CARRY_PLACES = 20;
 /** What a device carries to a new address so it sounds and looks the same there. Only known keys, checked values. */
 export function deviceCarry(o) {
   const out = {};
@@ -104,5 +106,12 @@ export function deviceCarry(o) {
   if (["auto", "dark", "light"].includes(o.theme)) out.theme = o.theme;
   if (o.controls === "full" || o.controls === "calm") out.controls = o.controls;
   if (typeof o.size === "string" && /^[a-z]{1,12}$/.test(o.size)) out.size = o.size;
+  if (typeof o.name === "string" && o.name.trim()) out.name = o.name.trim().slice(0, 40);
+  if (o.person && /^[a-z0-9]{4,32}$/.test(o.person.id || "") && typeof o.person.name === "string" && o.person.name.trim())
+    out.person = { id: o.person.id, name: o.person.name.trim().slice(0, 40), ...(/^#[0-9a-f]{6}$/i.test(o.person.colour || "") ? { colour: o.person.colour } : {}) };
+  if (Object.hasOwn(RESUME_MODES, o.resume)) out.resume = o.resume;
+  const places = Object.entries(o.places && typeof o.places === "object" ? o.places : {}).filter(([k, r]) => k.length <= 200 && r && r.t > 0 && r.d > 0 && r.at > 0)
+    .sort((a, b) => b[1].at - a[1].at).slice(0, CARRY_PLACES);
+  if (places.length) out.places = Object.fromEntries(places.map(([k, r]) => [k, { t: Number(r.t), d: Number(r.d), at: Number(r.at) }]));
   return out;
 }

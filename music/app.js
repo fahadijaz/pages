@@ -2009,6 +2009,8 @@ async function lookForOthers() {
 setInterval(lookForOthers, LOOK_EVERY_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) lookForOthers(); });
 player.addEventListener("play", () => showOffer(null));
+/** Where the player is published. The PC's page names it in the Google steps and links to it. */
+const ONLINE = "https://doodlestack.github.io/tape/";
 // This address has moved: free the space its songs take on this device. Shows what goes, deletes only on a yes.
 $("movedClean").onclick = async () => {
   const own = await songStore.all(), copies = Object.keys(await settings.get("driveOffline", {})).length, used = (await space()).used;
@@ -2029,6 +2031,14 @@ $("cleanGo").onclick = async () => {
   catch (e) { $("cleanGo").disabled = false; toast("Could not delete: " + e.message); return; }
   location.reload();
 };
+/** At an address that has moved: what was changed here and has not reached Google Drive yet would stay behind, so say it. */
+async function showUnsent() {
+  const hearts = (await settings.get("profileUnsent", [])).length, lists = listStore.status().waiting, n = hearts + lists;
+  $("movedWait").classList.toggle("hide", !n);
+  $("movedWait").textContent = !n ? "" : `${n} change${n === 1 ? "" : "s"} made here (${[hearts && "hearts", lists && "playlists"].filter(Boolean).join(" and ")}) ${n === 1 ? "is" : "are"} not sent yet. `
+    + (source === drive && !tokenValid(driveToken) ? "Sign in to Google Drive here first, then move." : "Wait here until this line is gone, then move.");
+}
+const UNSENT_LOOK_MS = 5000;
 $("movedLater").onclick = () => { try { sessionStorage.setItem("movedLater", "1"); } catch (e) { /* this visit */ } $("movedBar").classList.add("hide"); };
 $("handoffNo").onclick = () => { if (hand.offer) { hand.dismissed = hand.offer.at; settings.set("nowDismissed", hand.dismissed); } showOffer(null); };
 $("handoffGo").onclick = () => {
@@ -4568,7 +4578,7 @@ function renderSettings() {
     : "Songs are copied into this browser on this device only. Choose Google Drive to have the same library everywhere.";
   $("drivePanel").classList.toggle("hide", !(driveOn || isPc));
   $("cOrigin").textContent = location.origin; $("cRedirect").textContent = pageAddress(HOME || location);
-  if (isPc) { $("cOrigin").textContent = "https://fahadijaz.github.io"; $("cRedirect").textContent = "https://fahadijaz.github.io/pages/music/"; }
+  if (isPc) { $("cOrigin").textContent = new URL(ONLINE).origin; $("cRedirect").textContent = ONLINE; }
   $("dClient").value = cloud.clientId;
   const hasId = looksLikeClientId(cloud.clientId), signedIn = tokenValid(driveToken), hasFolder = !!cloud.folderId;
   stepDone("st2", hasId); stepDone("st3", hasId); stepDone("st4", signedIn); stepDone("st5", hasFolder);
@@ -4731,7 +4741,7 @@ async function showPcSettings() {
     $("pcCloud").textContent = { google: "in Google Drive", onedrive: "in OneDrive", dropbox: "in Dropbox" }[j.cloud] || "not in a cloud folder";
     $("pcCloud").style.color = j.cloud ? "var(--accent)" : "var(--dim)";
   } catch (e) { /* older desktop app */ }
-  $("pagesLink").href = "https://fahadijaz.github.io/pages/music/";
+  $("pagesLink").href = ONLINE;
 }
 // ---------- about TAPE: its version and release history, a new version while the page is open, and a reload that goes on playing ----------
 // The version on the screen is the one of the running code (version.js). What is newest comes from releases.json, asked for
@@ -4745,6 +4755,8 @@ async function loadNotes(fresh) {
   if (!r.ok) throw new Error("the release notes did not arrive");
   return Up.cleanNotes(await r.json());
 }
+/** Where the player lives now, for reading ("doodlestack.github.io/tape"), when this copy's site says it has moved; else "". */
+const movedHome = () => movedLink(site.movedTo, location).replace(/^https:\/\//, "").replace(/\/$/, "");
 const readyVersion = () => (about.latest && Up.isNewer(about.latest.version, VERSION) ? about.latest.version : "");
 /** Ask where TAPE comes from whether a newer version is out. By hand it always asks; by itself at most once a minute. */
 async function checkUpdate(manual = false) {
@@ -4843,6 +4855,7 @@ function renderAbout() {
   $("abState").textContent = about.reloading ? "Loading the new version…" : about.checking ? "Looking for a new version…"
     : ready ? `Version ${ready}${when ? " of " + Up.prettyDate(when) : ""} is ready. Refresh to load it; your song goes on where it is.`
     : about.failed ? "Could not look for a new version. There may be no connection."
+    : movedHome() ? `This address gets no more updates. Newer versions are at ${movedHome()}.`
     : about.checked ? "This is the newest version." : "Not looked for a new version yet.";
   $("abUpdate").classList.toggle("ready", !!ready);
   $("abRefresh").classList.toggle("hide", !ready); $("abRefresh").disabled = $("updateGo").disabled = about.reloading; $("abCheck").disabled = about.checking || about.reloading;
@@ -4945,6 +4958,10 @@ async function start() {
       if (dev.muted) { guard.setMuted(true); await settings.set("muted", true); }
       if (dev.strong) guard.setStrong(true);
       for (const k of ["level", "theme", "size", "controls"]) if (dev[k] && !stored(k)) { try { localStorage.setItem(k, dev[k]); } catch (e) { /* this visit */ } if (k === "level") { levelOn = dev.level !== "off"; $("levelOn").checked = levelOn; } }
+      if (dev.name && !await settings.get("deviceName", "")) { deviceName = dev.name; await settings.set("deviceName", deviceName); }
+      if (dev.person && !await settings.get("profile", null)) await settings.set("profile", dev.person);      // checked against the list of people once that is read
+      if (dev.resume && !await settings.get("resumeMode", "")) { play.resume = dev.resume; await settings.set("resumeMode", dev.resume); }
+      if (dev.places) { resumeStore = { ...dev.places, ...resumeStore }; await settings.set("resume", resumeStore); }        // a place kept here wins
       applyVolume();
       toast("Google Drive set up. Sign in to see your music.");
     } else toast("That setup link is not complete");
@@ -4952,12 +4969,14 @@ async function start() {
   // This copy of the player has moved (its site says where): offer the new address, with the Google set-up in the link.
   // Never by itself: what a browser stores belongs to an address, and the person decides when this device moves.
   const homeLink = () => movedLink(site.movedTo, location, { ...cloud, device: deviceCarry({ volume: guard.master, muted: guard.muted, strong: guard.strong,
-    level: stored("level"), theme: stored("theme"), size: stored("size"), controls: stored("controls") }) });
+    level: stored("level"), theme: stored("theme"), size: stored("size"), controls: stored("controls"),
+    name: deviceName, person: people.me || whoHere, resume: play.resume, places: resumeStore }) });
+  const whoHere = await settings.get("profile", null);                                   // who listens here, before the list of people is read
   const newHome = homeLink();
   if (newHome && !sessionStorage.getItem("movedLater")) {
     $("movedTo").textContent = newHome.replace(/^https:\/\//, "").replace(/#.*$/, "").replace(/\/$/, "");
     $("movedGo").href = newHome; for (const ev of ["pointerdown", "focus", "click"]) $("movedGo").addEventListener(ev, () => { $("movedGo").href = homeLink(); });   // the volume as it is when leaving
-    $("movedBar").classList.remove("hide");
+    $("movedBar").classList.remove("hide"); showUnsent(); setInterval(showUnsent, UNSENT_LOOK_MS);
   }
   const sp = new URLSearchParams(location.search);                // a link shared to the installed app (Android: Share → Music)
   const sharedText = [sp.get("title"), sp.get("text"), sp.get("url")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
