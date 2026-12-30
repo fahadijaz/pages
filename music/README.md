@@ -19,7 +19,8 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `youtube.js` | Optional YouTube search with the person's own Data API key: request addresses, answers as songs, and the usage record (units per day against the 10,000 allowance). Used only where no PC is reachable and a key is saved. |
 | `wave.js` | The big player's seek bar: loudness bars from audio samples, a drawn pattern until they are known, packing for storage, bar positions and the time a drag leads to. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
-| `listsync.js` | Saving playlists that several devices change: a change as steps, read again, apply, write, read once more. |
+| `listsync.js` | Saving playlists that several devices change: a change as steps, read again, apply, write, read once more. Rules for versions and deleted playlists. |
+| `liststore.js` | The playlists of this device: what waits to be saved, the rounds with the stored playlists, looking for other devices' changes, restore and bring back. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
 | `dev/` | Checks run with Node, one file per module: `node web/player/dev/test_library.mjs` and so on. `test_tags.mjs` makes its own sample files with ffmpeg. `python -m pytest` runs them all when Node is installed (`tests/test_player_page.py`). |
 

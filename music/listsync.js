@@ -78,3 +78,41 @@ export async function push(io, ops, key, tries = TRIES) {
     if (wrote > 1 && same(seen.lists, before)) return { lists: seen.lists, wrote, refused: true };
   }
 }
+
+// ---------------------------------------------------------------- going back: versions and deleted playlists
+// Kept beside the playlists as {versions: [{at, device, why, lists}], deleted: [{at, device, list}]}:
+// the stored playlists as they were before the first change of a day, before a combine and before a restore
+// (the newest VERSIONS of them), and every deleted playlist for BIN_DAYS. desktop_api.py does the same on the PC.
+
+export const VERSIONS = 20, BIN_DAYS = 30;
+const DAY_MS = 86400000;
+const pad = (n) => String(n).padStart(2, "0");
+/** The calendar day of a time on this device, "2026-12-30". */
+export const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+
+/** What was read, in the expected form; anything else in it is dropped. */
+export function cleanSafety(s) {
+  return { versions: Array.isArray(s?.versions) ? s.versions.filter((v) => v && Number(v.at) > 0 && Array.isArray(v.lists)) : [],
+           deleted: Array.isArray(s?.deleted) ? s.deleted.filter((d) => d && Number(d.at) > 0 && valid(d.list)) : [] };
+}
+
+/**
+ * The safety record after one save. stored: the playlists as stored right now, before the save writes.
+ * @param {{device?: string, combine?: boolean, restore?: boolean, bin?: string[], unbin?: string[]}} change
+ *   combine: another device changed the playlists since this device last read them. restore: this save goes back
+ *   to a version. bin: ids this save deletes. unbin: ids this save brings back.
+ * @returns {{safety: object, changed: boolean}}
+ */
+export function changeSafety(safety, stored, change, now) {
+  const s = cleanSafety(safety), before = JSON.stringify(s), device = String(change.device || "").slice(0, 40);
+  const why = change.restore ? "restore" : change.combine ? "combine" : s.versions.some((v) => dayOf(v.at) === dayOf(now)) ? "" : "day";
+  const newest = s.versions.reduce((a, v) => (!a || v.at > a.at ? v : a), null);
+  if (why && stored.some(valid) && !(newest && same(newest.lists, stored))) s.versions.push({ at: now, device, why, lists: stored });
+  s.versions = s.versions.sort((a, b) => b.at - a.at).slice(0, VERSIONS);
+  for (const id of change.bin || []) {
+    const list = stored.find((p) => valid(p) && p.id === id);
+    if (list) s.deleted = [...s.deleted.filter((d) => d.list.id !== id), { at: now, device, list }];
+  }
+  s.deleted = s.deleted.filter((d) => !(change.unbin || []).includes(d.list.id) && now - d.at < BIN_DAYS * DAY_MS).sort((a, b) => b.at - a.at);
+  return { safety: s, changed: JSON.stringify(s) !== before };
+}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { diff, apply, push, TRIES } from "../listsync.js";
+import { diff, apply, push, TRIES, changeSafety, cleanSafety, dayOf, VERSIONS, BIN_DAYS } from "../listsync.js";
 
 const K = "files";
 const base = [{ id: "a", name: "Road", files: ["1", "2"] }, { id: "b", name: "Calm", files: ["3"], icon: "🌙", later: { x: 1 } }];
@@ -90,5 +90,36 @@ await assert.rejects(push(s.io, mine, K), /kept changing/); assert.equal(s.write
 // a store that will not keep the change (the PC guarding someone else's playlist): stop, report, do not loop
 s = store(base); s.keep = (lists) => lists.filter((p) => p.id !== "c");
 r = await push(s.io, mine, K); assert.equal(r.refused, true); assert.equal(s.writes, 2); assert.deepEqual(r.lists, base);
+
+// ---- versions and deleted playlists (P5, P7)
+const T0 = new Date(2026, 11, 30, 9, 0).getTime(), H = 3600000, D = 24 * H;
+assert.equal(dayOf(T0), "2026-12-30");
+assert.deepEqual(cleanSafety(null), { versions: [], deleted: [] });
+assert.deepEqual(cleanSafety({ versions: [{ at: 1, lists: [] }, { lists: [] }, 5], deleted: [{ at: 1, list: { id: "a" } }, { at: 1 }] }), { versions: [{ at: 1, lists: [] }], deleted: [{ at: 1, list: { id: "a" } }] });
+// the first change of a day keeps the playlists as they were; a second one the same day does not
+let sf = changeSafety({}, base, { device: "Phone" }, T0);
+assert.equal(sf.changed, true); assert.deepEqual(sf.safety.versions, [{ at: T0, device: "Phone", why: "day", lists: base }]);
+let again = changeSafety(sf.safety, other, { device: "Phone" }, T0 + H);
+assert.equal(again.changed, false); assert.equal(again.safety.versions.length, 1);
+// the next day, and before every combine and restore
+again = changeSafety(sf.safety, other, { device: "Car" }, T0 + D);
+assert.deepEqual(again.safety.versions.map((v) => v.why), ["day", "day"]); assert.equal(again.safety.versions[0].at, T0 + D);
+again = changeSafety(sf.safety, other, { device: "Car", combine: true }, T0 + H);
+assert.deepEqual(again.safety.versions.map((v) => [v.why, v.device]), [["combine", "Car"], ["day", "Phone"]]);
+assert.equal(changeSafety(sf.safety, other, { restore: true }, T0 + H).safety.versions[0].why, "restore");
+// the same playlists are not kept twice in a row, and an empty store is not a version
+assert.equal(changeSafety(sf.safety, base, { combine: true }, T0 + H).changed, false);
+assert.equal(changeSafety({}, [], {}, T0).changed, false);
+// only the newest VERSIONS stay
+let many = {};
+for (let i = 0; i < VERSIONS + 5; i++) many = changeSafety(many, [{ id: "a", name: "v" + i, files: [] }], { combine: true }, T0 + i * H).safety;
+assert.equal(many.versions.length, VERSIONS); assert.equal(many.versions[0].lists[0].name, "v" + (VERSIONS + 4)); assert.equal(many.versions.at(-1).lists[0].name, "v5");
+// a deleted playlist is kept whole for BIN_DAYS, and leaves when it is brought back
+sf = changeSafety(sf.safety, base, { device: "Phone", bin: ["b", "nope"] }, T0 + H);
+assert.deepEqual(sf.safety.deleted, [{ at: T0 + H, device: "Phone", list: base[1] }]);
+assert.equal(changeSafety(sf.safety, base, {}, T0 + H + (BIN_DAYS - 1) * D).safety.deleted.length, 1);
+assert.equal(changeSafety(sf.safety, base, {}, T0 + H + BIN_DAYS * D).safety.deleted.length, 0);
+assert.equal(changeSafety(sf.safety, base, { unbin: ["b"] }, T0 + 2 * H).safety.deleted.length, 0);
+assert.equal(changeSafety(sf.safety, base, { bin: ["b"] }, T0 + 2 * H).safety.deleted.length, 1);        // deleted again: one entry, the newer
 
 console.log("listsync: all checks passed");

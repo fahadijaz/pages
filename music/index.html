@@ -334,6 +334,11 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
     <div id="hiddenLine" class="hide"><div class="line">Hidden songs <b id="hiddenN"></b> <button id="hiddenShow">Show again…</button></div><div id="hiddenList" class="flist hide"></div></div>
     <p id="installInfo" class="dim"></p>
   </fieldset>
+  <fieldset class="look"><legend>Playlists</legend>
+    <p id="listState" class="dim" role="status"></p>
+    <div class="bar wrap"><button id="listRestore" type="button">Restore playlists…</button></div>
+    <p class="dim">Goes back to an earlier version of the playlists, or brings back a playlist deleted in the last 30 days.</p>
+  </fieldset>
   <fieldset id="peopleBox" class="look hide"><legend>People (this PC decides)</legend>
     <p class="dim">Profiles keep each person's favourites and hidden songs apart. They are not passwords: anyone who can open the library can read all of it.</p>
     <div id="pplList" class="flist"></div>
@@ -616,9 +621,19 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
   <div class="actions"><button id="fClose">Close</button></div>
 </dialog>
 
+<dialog id="restoreDialog">
+  <h2>Restore playlists</h2>
+  <p id="rsStatus" class="dim" role="status"></p>
+  <h3 id="rsDeletedHead" class="hide">Deleted in the last 30 days</h3>
+  <div id="rsDeleted" class="rsList"></div>
+  <h3>Earlier versions</h3>
+  <div id="rsVersions" class="rsList"></div>
+  <div class="actions"><button id="rsClose">Close</button></div>
+</dialog>
 <dialog id="listsDialog">
   <h2>Playlists</h2>
   <div id="plList" class="choices column"></div>
+  <p id="plWaiting" class="dim hide" role="status"></p>
   <label class="line">New playlist
     <input id="plName" type="text" autocomplete="off" placeholder="Name">
     <button id="plCreate" class="primary">Create</button>

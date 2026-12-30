@@ -914,3 +914,13 @@ body:not(.np) #queueBtn { display: inline-flex !important; }
 #liBox { position: relative; }
 #liCover { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; background: var(--card); border-radius: var(--r); }
 #liCover.hide { display: none; }
+
+/* Playlists: a change that is not saved yet shows as a dot on the Playlists button. Rows of the restore window. */
+#lists.waiting { position: relative; }
+#lists.waiting::after { content: ""; position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.rsList { margin: 4px 0 12px; }
+.rsRow { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, .2)); }
+.rsRow:last-child { border-bottom: 0; }
+.rsRow > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rsRow small { color: var(--dim); font-size: var(--fs-s); }
+.rsRow button { flex: none; }
