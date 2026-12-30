@@ -1,0 +1,461 @@
+{
+ "version": "2.31.0",
+ "date": "2026-12-30",
+ "files": [
+  "app.css",
+  "app.js",
+  "db.js",
+  "drive.js",
+  "find.js",
+  "handoff.js",
+  "icon-192.png",
+  "icon-512.png",
+  "icon.svg",
+  "index.html",
+  "language.js",
+  "library.js",
+  "liststore.js",
+  "listsync.js",
+  "lyrics.js",
+  "manifest.webmanifest",
+  "motion.js",
+  "people.js",
+  "playback.js",
+  "qr.js",
+  "select.js",
+  "sw.js",
+  "tags.js",
+  "tape.css",
+  "tape.js",
+  "telemetry.js",
+  "update.js",
+  "version.js",
+  "voice.js",
+  "volume.js",
+  "wave.js",
+  "youtube.js"
+ ],
+ "releases": [
+  {
+   "version": "2.31.0",
+   "date": "2026-12-30",
+   "lead": "TAPE now says which version it is, what each version brought, and when a newer one is out. Every control that was on the screen is still there; only the word \"Library\" at the top made room.",
+   "notes": [
+    "The top of the page shows the TAPE icon and name instead of \"Library\". A tap opens About: the version and its date, where the songs come from, the address, this device's name, the version of the program on the PC, and whether the player opens without internet here. In the car, where the top has no title, About is the first line of Settings.",
+    "About has a tab \"Release history\": every version with its date and what it brought, newest first. The running version is marked, and so is everything that came since your last visit.",
+    "After an update, a bar says \"TAPE is now version …\" once, with \"What's new\" for the notes of every version in between.",
+    "While TAPE is open it looks for a newer version every quarter of an hour and when you come back to it. When one is out, a bar offers \"Refresh\" (and \"What's new\", and ✕ for later); the name at the top gets a dot, and About keeps the Refresh button.",
+    "Refresh fetches all files of the new version first and reloads only when they all arrived, so old and new files are never mixed. The song, its position, the play order, the queue, the search, filters, scroll position, the big player and the lyrics come back, and the song goes on playing if it was playing. The same happens when you reload the page yourself. All settings stay.",
+    "The sound after a refresh goes through TAPE's volume like every other sound and comes up softly. Some browsers want a tap before a page may play again after a reload: there the song waits at its place and one button, \"Go on playing\", starts it. A copied tab, or a tab opened again later, never starts to play by itself.",
+    "The copy of the player kept for use without internet is now the newest one only. Until now every earlier copy stayed on the device and the oldest was shown first when the connection was slow, which could bring back a months-old player.",
+    "Known limits: the song stops for the moment the page takes to reload (a second or two on a good connection). Whether a real iPhone, Android phone, car or PC lets the song start again by itself has not been tried; the check ran in a test browser only. The PC's program is not updated by a refresh: About says when the PC is older than the page."
+   ]
+  },
+  {
+   "version": "2.30.0",
+   "date": "2026-12-30",
+   "lead": "The rest of the playlist rules, and hearts given without a connection. Every control that was on the screen is still there.",
+   "notes": [
+    "A playlist changed on another device now appears by itself, without a reload and without stopping the music: the phone, tablet and car look every 45 seconds (devices on the PC's Wi-Fi every 15), and when the page is looked at again or the connection comes back. Looking writes nothing. A playlist that is on the screen and was deleted elsewhere closes to the library.",
+    "Settings has a new block, Playlists, with Restore playlists…. TAPE keeps the playlists as they were before the first change of each day, before changes from two devices are combined and before a restore: the newest 20 versions, each with date, device and number of playlists. Restore goes back to one; the playlists as they are now are kept as a version first.",
+    "A deleted playlist can be brought back for 30 days: Undo on the message right after deleting, and \"Deleted in the last 30 days\" in Restore playlists. A playlist is not deleted when it could not be kept first.",
+    "A change that is not saved yet now says so on the screen: a dot on the Playlists button, a line in the playlist window and in Settings. It is sent by itself after 5, 15 and then every 60 seconds, when the connection is back, and at the next start.",
+    "Hearts: a heart (or a hidden song) given while the PC or Drive could not be reached said \"the PC gets it later\", but nothing sent it again and the PC's next answer removed it. Such changes are now kept and sent by themselves, in order, also after TAPE was closed.",
+    "A song started in the first moments after opening TAPE no longer stops again: the start-up put the remembered song back over it. This showed most with Google Drive, where opening takes longer.",
+    "The PC accepts large collections of playlists: a save of more than 64 KB (about a thousand songs) was refused.",
+    "Versions and deleted playlists are in _player/playlists-safety.json in the music folder, shared by all devices and the PC.",
+    "Known limits: versions and deleted playlists are kept with the same read-then-write as the playlists, without the recheck, so two devices saving in the same moment can lose one version. Restore and Bring back show every playlist to everyone who can open Settings. A PC still on 2.29.0 or older ignores the new file. Tested with a stand-in for Google Drive only, on no real phone, car or Google account."
+   ]
+  },
+  {
+   "version": "2.29.0",
+   "date": "2026-12-30",
+   "lead": "Playlists can no longer be lost in the two ways found in 2.28.0. Nothing on the screen moved or went away.",
+   "notes": [
+    "A playlist file that could not be read is no longer taken for \"no playlists\". Until 2.28.0 one failed read, followed by any playlist change, wrote an almost empty file over all playlists. Now nothing is written until the playlists were read, the device shows the playlists it saw last, and the change waits on the device and is sent later, also after TAPE was closed.",
+    "Two devices no longer erase each other's playlists. A device used to write its whole list as it had it in memory. Now every save reads the stored playlists again and applies only that device's change (created, renamed, deleted, song added, song removed), writes, and reads once more. For 20 seconds after a save the device checks again that its change is still there, and puts it back if another device wrote over it.",
+    "The same on the PC: the PC's own page and devices on the Wi-Fi go through the same steps, and the PC answers \"cannot be read right now\" for a damaged or half-written playlists.json instead of an empty list, and refuses to write over it.",
+    "Before a device writes the playlists for the first time with this version, it copies the file as it was to _player/playlists-before-<date>-<device>.json beside it (the PC: …-pc.json). If the copy cannot be made, the playlists are not written.",
+    "When a change could not be saved, TAPE says \"Playlists not saved yet … kept on this device and sent later\".",
+    "Known limits: Google Drive has no lock, so two devices saving within the same moment can still write over each other for a few seconds, until the recheck repairs it; a device closed within those seconds repairs it at its next start, if that is within 10 minutes. A change from another device shows after this device's next playlist change or restart, not yet by itself. Tested with a stand-in for Google Drive only, on no real phone, car or Google account."
+   ]
+  },
+  {
+   "version": "2.28.0",
+   "date": "2026-12-29",
+   "lead": "",
+   "notes": [
+    "The controls the TAPE look had put away are back on the screen, in the same style. Big player: shuffle, repeat, 5 seconds back and forward, add to a playlist and the volume. Small player: the position line you can drag, and on wide screens previous, heart, time, steps, shuffle, repeat and volume. Song rows: language and length. Car: add songs, the played time, and the volume always in view.",
+    "Settings, Controls: \"All on the screen\" (standard) or \"Calm\", which is the look as it was."
+   ]
+  },
+  {
+   "version": "2.27.0",
+   "date": "2026-12-29",
+   "lead": "",
+   "notes": [
+    "TAPE has its own volume under the device's: device volume × TAPE's volume × how far a loud song is turned down. Everything that plays inside TAPE now goes through one guard and cannot be louder than that, whichever part of the player starts it.",
+    "The guard sets the volume, reads it back, and checks it again several times a second while something plays. A browser that puts it back to full is corrected at once; one that ignores it (iPhone, iPad) gets the sound turned down by TAPE itself; where neither works, nothing plays. If the guard's own file does not arrive, the player does not start.",
+    "No saved volume now means half, not full, and the first sound after opening comes up over a second and a half. Damaged or lost settings, an update, or moving to the new address can never make a device louder: the lower of the known volumes counts.",
+    "The YouTube and SoundCloud windows ignored TAPE's volume. They now stay silent and covered until they report TAPE's volume, are corrected when turned up inside, and are closed with a link to the site when they do not answer.",
+    "Settings, under Sound: \"Check the volume on this device\" plays two soft tones and asks which was quieter. If the browser ignores the volume without saying so, TAPE turns the sound down itself from then on."
+   ]
+  },
+  {
+   "version": "2.26.0",
+   "date": "2026-12-29",
+   "lead": "",
+   "notes": [
+    "A playing song no longer jumps to full volume. With \"Even out loudness\" on, loud songs are turned down; when the song list changed or could not be read while a song played (signed out of Google Drive, no connection, a file removed), the player lost track of the song and set it to the full chosen volume, up to several times louder, at the next pause, stall or speed change. A playing song now keeps the level it started with, and a song the player knows nothing about gets the library's usual level, never full.",
+    "The library's usual level is remembered on the device, so a first start or an unread list does not change it.",
+    "Samples in Get new music follow the player's volume instead of always playing at full.",
+    "A device that follows \"TAPE has moved\" takes its volume, mute, loudness setting, colours and size along, so the new address sounds and looks like the old one from the first song.",
+    "Settings, under Sound, says what the volume is made of right now and whether this browser lets a page set the volume at all."
+   ]
+  },
+  {
+   "version": "2.25.0",
+   "date": "2026-12-24",
+   "lead": "",
+   "notes": [
+    "\"Who is listening?\" no longer loses the person. Until now a device forgot who it was whenever the list of people could not be read at that moment (signed out of Google Drive, no connection, the PC not answering, songs shown from the copy on the device), and then asked again with an empty list. Now the device keeps its person and the last list it saw, gives the person up only when the PC's list was really read and no longer has them, and asks a new browser only once the list is there. A name can only be added once the list is read, so nobody is added twice.",
+    "A person added from a phone stays chosen while the PC has not taken them in yet, also after pressing a heart.",
+    "An address that has moved offers \"Free up space here\": it shows the songs added there without Google Drive and the copies kept for offline, and deletes them from that device only after a yes. Google Drive, the PC, sign-in and settings are not touched."
+   ]
+  },
+  {
+   "version": "2.24.2",
+   "date": "2026-12-24",
+   "lead": "",
+   "notes": [
+    "The \"TAPE has moved\" bar now also says that songs kept only on the device stay at the earlier address, so nobody expects them at the new one."
+   ]
+  },
+  {
+   "version": "2.24.1",
+   "date": "2026-12-24",
+   "lead": "",
+   "notes": [
+    "The docs and the name the PC server reports now say TAPE, the new address and the way changes are made today; the status page no longer describes the retired record tool or the second page as current."
+   ]
+  },
+  {
+   "version": "2.24.0",
+   "date": "2026-12-24",
+   "lead": "",
+   "notes": [
+    "The player has a new home: https://doodlestack.github.io/tape/. The earlier address keeps working while devices move over. Once switched on in the earlier site's settings file, it shows a bar that opens the new address with the Google set-up already in the link, so a device only signs in once more. Nothing forwards by itself.",
+    "The publish step can copy the player to a named folder of a site (--dir); the check on GitHub compares with the new site.",
+    "Changes now go through a branch and a pull request with the version and this file raised by hand; the earlier record tool is retired and kept as history."
+   ]
+  },
+  {
+   "version": "2.23.0",
+   "date": "2026-12-21",
+   "lead": "",
+   "notes": [
+    "Make TAPE the player's only look, on the PC and online, and retire the second page."
+   ]
+  },
+  {
+   "version": "2.22.0",
+   "date": "2026-12-21",
+   "lead": "",
+   "notes": [
+    "Build the chosen design into the second page (now named TAPE): the big player and the car layout, plus spoken commands and carrying a song on from another screen."
+   ]
+  },
+  {
+   "version": "2.21.0",
+   "date": "2026-12-15",
+   "lead": "",
+   "notes": [
+    "Fetch the website repository with plain git in the checks, because its SHA-256 history cannot be fetched by the standard checkout step.",
+    "Run the Python tests, the player tests, the browser checks and the published-player check on GitHub for every push and pull request.",
+    "Make web/player the only source of the player, with a publish step that checks both pages, the player tests in this repository, and docs that match version 2."
+   ]
+  },
+  {
+   "version": "2.20.0",
+   "date": "2026-12-15",
+   "lead": "",
+   "notes": [
+    "Keep the name, icon and calmer-layout design canvas in the repository, with pictures of its four parts.",
+    "Songs shared from Shazam are named and offered for download; view counts carry their date and earlier counts are kept."
+   ]
+  },
+  {
+   "version": "2.19.1",
+   "date": "2026-12-14",
+   "lead": "",
+   "notes": [
+    "The big player's cover follows the finger with the next cover sliding in; sideways swipes claim their touches so tab swipes stop bouncing back on phones; the queue button stays in the phone's player bar; 'not known' folders stay at the top of A-Z lists; and a second page with the calmer look (music-v2) runs the same player with shared sign-in and songs."
+   ]
+  },
+  {
+   "version": "2.19.0",
+   "date": "2026-12-14",
+   "lead": "",
+   "notes": [
+    "Tab swipes no longer flip back between two tabs and the big player's swipe slides again; rows always show the heart; the tile menu shows four distinct icons; long lists have a scroll handle with a position bubble, A–Z folder views show the letter rail; devices send usage notes to the PC, shown in Library tools → Usage."
+   ]
+  },
+  {
+   "version": "2.18.0",
+   "date": "2026-12-14",
+   "lead": "",
+   "notes": [
+    "A weak or stuck connection no longer leaves the player as a white page: after 3 seconds the copy saved on the device opens, and the fresh copy is saved when it arrives. Error pages are no longer saved as the offline copy."
+   ]
+  },
+  {
+   "version": "2.17.1",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Swiping between tabs can no longer freeze the list: a swipe whose end never arrives is ended, and leftovers are cleared. The browser's pull-to-refresh no longer takes the big player's swipe down. The song count no longer overlaps the buttons in the large size on phones."
+   ]
+  },
+  {
+   "version": "2.17.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "People: each device says who is listening; private and shared favourites; playlists with an owner and who may see or change them; hide a song for me or ask the PC to delete it; the PC manages people, rules, songs marked for deletion and a 30-day trash. Also fixes the listening window opening the preview window and shows playlist song counts as a unit."
+   ]
+  },
+  {
+   "version": "2.16.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Letter rail beside A-Z lists, four actions on a tile's menu button, playlist icons, and song recognition with two switchable services: a Listen button for songs heard around you and a Name songs tool that renames and tags nameless library files."
+   ]
+  },
+  {
+   "version": "2.15.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Layout rebuilt for touch and car screens: touch sizes after the first touch on screens that report a mouse, a player bar that always shows the title, fewer buttons on narrow rows and tiles, taps beside a button count, a tap guard after scrolling instead of confirm steps, a Long tab with search across everything, a one-sheet playlist picker, Settings in two pages, install as an app, and a per-device activity log on the PC."
+   ]
+  },
+  {
+   "version": "2.14.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player: a tap never changes the song by accident, steadier volume for unmeasured songs, big player laid out again with a station button, page-turn tab swipes, no page zoom, rounder shapes and clearer selection, language and genre by folder."
+   ]
+  },
+  {
+   "version": "2.13.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Work order 2026-12-13: progress table after packages P0 to P9 and P12; profiles, removal and identifying by listening still open.",
+    "Player round 2026-12-13, package P9 (core): free labels per song as folders in a Labels tab, labelling many songs at once, and artist rules; smart folders and suggestions not included."
+   ]
+  },
+  {
+   "version": "2.12.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, package P12 (PC part): import history with every file's result, reason and destination; option to keep the source's folders; retry of failed files; a running import shown again after a reload."
+   ]
+  },
+  {
+   "version": "2.11.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, package P5: choose a song's cover from catalogue results or a picture on every device; sharper covers (1200 px embedded, 600 px in the browser); wide video stills cut square."
+   ]
+  },
+  {
+   "version": "2.10.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, package P3: keyboard selection with a cursor and Shift ranges, Ctrl/Shift click, Ctrl+A, and gallery-style hold-and-drag range selection on touch with edge scrolling."
+   ]
+  },
+  {
+   "version": "2.9.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, package P2: every swipe moves with the finger and decides on release by distance or speed."
+   ]
+  },
+  {
+   "version": "2.8.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, package P6: a station opens as its own growing list that plays from the top, with new picks, same-language-only, save as playlist and stop."
+   ]
+  },
+  {
+   "version": "2.7.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, package P4: a + on every row and in the big player opens the playlists used last; holding it adds to the last one; Undo on every add."
+   ]
+  },
+  {
+   "version": "2.6.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, packages P7 and P8: long items listed apart from songs, continue where they stopped, playback speed, 30-second jumps for long items."
+   ]
+  },
+  {
+   "version": "2.5.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Player round 2026-12-13, packages P0 and P1: browser check harness in the repo; hours in times, no keyboard on opening windows on touch, 5-second jumps, a short delay before a tap changes the song, and proper names and views for links sent alone."
+   ]
+  },
+  {
+   "version": "2.4.0",
+   "date": "2026-12-13",
+   "lead": "",
+   "notes": [
+    "Docs: work order for the next round (14 packages) and the earlier browser check scripts kept for reference."
+   ]
+  },
+  {
+   "version": "2.3.2",
+   "date": "2026-12-12",
+   "lead": "",
+   "notes": [
+    "Player: stations from a song, SoundCloud search with stats and in-window listening on the PC, and a pull-down that no longer closes a window while scrolling."
+   ]
+  },
+  {
+   "version": "2.3.1",
+   "date": "2026-12-12",
+   "lead": "",
+   "notes": [
+    "Player: phone-like movement for buttons, windows, the big player, folders and tabs, with a Movement choice in Look."
+   ]
+  },
+  {
+   "version": "2.3.0",
+   "date": "2026-12-12",
+   "lead": "",
+   "notes": [
+    "Player: swipe gestures everywhere, a wave seek bar in the big player with hold-and-move seeking, and failed download requests that recover by themselves and say what to do."
+   ]
+  },
+  {
+   "version": "2.2.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Player: compact header with view tabs, folders as rows, select on folders with auto-off, look button, seek fixes, top songs by language, optional YouTube search with usage record, listening habits that guide shuffle."
+   ]
+  },
+  {
+   "version": "2.1.3",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Player: big Now playing panel (left/right half, full screen on phones), tiles and folders, choosers instead of drop-downs, visible filters, car-sized targets, links/podcasts/videos from any device, recent searches, region charts."
+   ]
+  },
+  {
+   "version": "2.1.2",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "New devices (the car) sign in to Google Drive without typing the sign-in ID: the page reads it from config.json, and the music folder is found by itself after sign-in."
+   ]
+  },
+  {
+   "version": "2.1.1",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Two PCs on one Drive folder share the request work safely; YouTube charts for top songs; automatic country loading; flag-only countries; full-screen windows on phones; one settings button; progress for keeping songs; interrupted replacements restore."
+   ]
+  },
+  {
+   "version": "2.1.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Player: compact look with Size (car Large), live library refresh and per-device memory, popularity and loudness levelling, Check songs tool, lyrics translation, top songs fallback and more, app window on the PC, clearer Drive errors."
+   ]
+  },
+  {
+   "version": "2.0.1",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Player: artist window, YouTube search, play queue, multi-select, shortcuts, volume, jump to the playing song, version label, filter hint, better Get new music, phone setup help."
+   ]
+  },
+  {
+   "version": "2.0.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Retire the Flet desktop window: the web player covers all of it; the last window stays on legacy/flet and tag flet-final-1.22.0."
+   ]
+  },
+  {
+   "version": "1.28.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Web player: lyrics, song editing, watched folders, followed links, covers and export on the PC; day and night palettes; accessibility and touch fixes."
+   ]
+  },
+  {
+   "version": "1.27.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Web player on the PC: import songs from a folder or a whole drive, duplicates, and low-quality songs replaced by better copies."
+   ]
+  },
+  {
+   "version": "1.26.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Web player: Links and Shazam CSV runs on the PC, and songs kept on the phone for offline play."
+   ]
+  },
+  {
+   "version": "1.25.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "Google Drive as the shared library: in-page setup with the user's own sign-in ID, streaming from Drive on phone and car, and the PC side that serves them through the music folder."
+   ]
+  },
+  {
+   "version": "1.24.0",
+   "date": "2026-12-11",
+   "lead": "",
+   "notes": [
+    "The web player can search for any song or artist, show top songs, and have the PC download what is requested."
+   ]
+  },
+  {
+   "version": "1.23.0",
+   "date": "2026-12-10",
+   "lead": "",
+   "notes": [
+    "Add a web player for PC and phone that uses the download folder as its library, served by a small local server."
+   ]
+  }
+ ]
+}

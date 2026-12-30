@@ -19,6 +19,7 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 | `youtube.js` | Optional YouTube search with the person's own Data API key: request addresses, answers as songs, and the usage record (units per day against the 10,000 allowance). Used only where no PC is reachable and a key is saved. |
 | `wave.js` | The big player's seek bar: loudness bars from audio samples, a drawn pattern until they are known, packing for storage, bar positions and the time a drag leads to. |
 | `library.js` | Search (accents ignored), sorting, next/previous with shuffle and repeat, formatting. |
+| `update.js`, `version.js`, `releases.json` | About TAPE. `version.js` (the version of the code beside it) and `releases.json` (newest version, served files, release history) are written by `python tools/release_notes.py` from `pyproject.toml` and `CHANGELOG.md`; never edit them by hand. `update.js` compares versions, picks the notes a device has not seen, and reads the note a page leaves for itself before a reload. |
 | `listsync.js` | Saving playlists that several devices change: a change as steps, read again, apply, write, read once more. Rules for versions and deleted playlists. |
 | `liststore.js` | The playlists of this device: what waits to be saved, the rounds with the stored playlists, looking for other devices' changes, restore and bring back. |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline use and "install as app" where the browser offers it. |
@@ -39,7 +40,15 @@ A music player that runs in any modern browser (phone, computer, car screen). So
 - **Playlists**: the list button in the top bar. Create, open, play, rename, delete, and save as an M3U file. *Add to playlist* is in each song's ⋮ menu.
 - **Find music** (magnifier with a plus): search the catalogue by song, artist or album, or open *Top songs* for a country; ▶ plays a 30-second sample. *Get* asks for the song. When the page runs on a PC with the desktop app, the PC downloads it at once and shows progress under *Requests*. Elsewhere the request waits on the device until the shared music folder is connected.
 - **Search** matches every word against title, artist, album and language. **Sort** by recently added, recently played, title, artist, album or most played.
-- The last song and position come back (paused) on the next visit.
+- The last song and position come back (paused) on the next visit. After a reload of the same tab the song goes on playing where it was, with the play order, queue and view (see *Versions* below).
+
+## Versions
+
+- The TAPE icon and name at the top open **About**: the version, where the songs come from, the address, the device, the PC program's version, and a **Release history** tab. In the car layout, which has no title, About is the first line of Settings.
+- A device that ran an earlier version is told once what came since ("TAPE is now version …", *What's new*). `localStorage` key `tape:seenVersion`.
+- An open page asks for `releases.json` again every 15 minutes and when it becomes visible. A newer version there shows a bar with **Refresh**. Refresh notes the song, position, order, queue and view in `sessionStorage` (`tape:resume`), fetches every listed file past the browser's cache, checks that `version.js` is the new one, and only then reloads. If a file does not arrive nothing is reloaded.
+- After the reload the note is used once: same song, same place, playing if it played. A plain reload of the tab does the same when the note is under a minute old; a copied or reopened tab never starts by itself. Where the browser refuses to play without a tap, the song waits and a bar offers *Go on playing*. All sound goes through `volume.js` as always.
+- `sw.js` keeps one saved copy: on activation it removes this player's earlier ones (`music-v<lower number>`), and the fallback reads only its own.
 
 ## Google Drive
 

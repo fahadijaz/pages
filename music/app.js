@@ -2,6 +2,8 @@
 // Two sources: the browser's own storage (default), or this PC's music folder when the page
 // is served by the desktop app's local server (it answers "api/info").
 import { guard, toneBlob } from "./volume.js";            // first: from here on nothing can sound louder than TAPE's volume
+import { VERSION, RELEASED } from "./version.js";         // the version of the code that is running (written by tools/release_notes.py)
+import * as Up from "./update.js";
 import { songs as songStore, covers, audio as audioStore, settings, space, protect, wipeSongs } from "./db.js";
 import { readTags, fromFileName } from "./tags.js";
 import { groupKeys } from "./library.js";
@@ -3322,12 +3324,13 @@ async function restoreView() {
   state.layout = viewMemory.layout === "grid" || (!viewMemory.layout && CALM_UI && carLike()) ? "grid" : "list"; state.groupBy = viewMemory.groupBy || ""; state.group = viewMemory.group ?? null;
   setModeIcons();
 }
+const saveViewNow = () => { clearTimeout(viewTimer); return settings.set(viewKey(), {
+  query: state.query, language: state.language, favOnly: state.favOnly, artist: state.artist, playlistId: state.playlistId, kind: state.kind,
+  layout: state.layout, groupBy: state.groupBy, group: state.group,
+  scroll: scroller.scrollTop, upNext: state.upNext.slice(0, 500), lyrics: lyrics.open }); };
 function saveView() {
   clearTimeout(viewTimer);
-  viewTimer = setTimeout(() => settings.set(viewKey(), {
-    query: state.query, language: state.language, favOnly: state.favOnly, artist: state.artist, playlistId: state.playlistId, kind: state.kind,
-    layout: state.layout, groupBy: state.groupBy, group: state.group,
-    scroll: scroller.scrollTop, upNext: state.upNext.slice(0, 500), lyrics: lyrics.open }), VIEW_SAVE_MS);
+  viewTimer = setTimeout(saveViewNow, VIEW_SAVE_MS);
 }
 scroller.addEventListener("scroll", saveView, { passive: true });
 
@@ -4730,6 +4733,190 @@ async function showPcSettings() {
   } catch (e) { /* older desktop app */ }
   $("pagesLink").href = "https://fahadijaz.github.io/pages/music/";
 }
+// ---------- about TAPE: its version and release history, a new version while the page is open, and a reload that goes on playing ----------
+// The version on the screen is the one of the running code (version.js). What is newest comes from releases.json, asked for
+// again every quarter of an hour. Nothing here starts a sound except through playSong and the <audio> the volume guard watches.
+const about = { tab: "about", notes: null, latest: null, checked: 0, checking: false, failed: false, seenBefore: "", shown: Up.HISTORY_FIRST,
+                worker: null, reloading: false, started: false };
+const memo = (store, key) => { try { return window[store].getItem(key) || ""; } catch (e) { return ""; } };
+const memoSet = (store, key, v) => { try { if (v === null) window[store].removeItem(key); else window[store].setItem(key, v); } catch (e) { /* this visit only */ } };
+async function loadNotes(fresh) {
+  const r = await fetch("releases.json", { cache: fresh ? "no-store" : "no-cache" });
+  if (!r.ok) throw new Error("the release notes did not arrive");
+  return Up.cleanNotes(await r.json());
+}
+const readyVersion = () => (about.latest && Up.isNewer(about.latest.version, VERSION) ? about.latest.version : "");
+/** Ask where TAPE comes from whether a newer version is out. By hand it always asks; by itself at most once a minute. */
+async function checkUpdate(manual = false) {
+  if (about.checking || about.reloading || (!manual && Date.now() - about.checked < Up.CHECK_GAP_MS)) return;
+  about.checking = true; if (manual) renderAbout();
+  try { about.latest = about.notes = await loadNotes(true); about.failed = false; }
+  catch (e) { about.failed = true; }
+  about.checked = Date.now(); about.checking = false;
+  showUpdate(); if ($("aboutDialog").open) { renderAbout(); renderHistory(); }
+}
+function showUpdate() {
+  const ready = readyVersion();
+  $("aboutDot").classList.toggle("hide", !ready);
+  $("aboutBtn").title = ready ? `About TAPE: version ${ready} is ready` : "About TAPE";
+  $("updateName").textContent = "TAPE " + ready;
+  $("updateGo").textContent = $("abRefresh").textContent = about.reloading ? "Loading…" : "Refresh"; $("updateGo").disabled = $("abRefresh").disabled = about.reloading;
+  $("updateBar").classList.toggle("hide", !ready || (!about.reloading && (memo("sessionStorage", Up.LATER_KEY) === ready || memo("sessionStorage", Up.TRIED_KEY) === ready)));
+}
+/** What the page writes down before it goes: the song, its place, whether it played, the order, the queue and what the screen showed. */
+function leaveReloadNote(update = false) {
+  if (!about.started) return;                       // a page that has not finished starting knows nothing worth keeping
+  memoSet("sessionStorage", Up.RESUME_KEY, JSON.stringify(Up.makeSnapshot({ now: Date.now(), version: VERSION, update, id: state.current, position: player.currentTime,
+    playing: !player.paused && !player.ended, order: state.order, played: [...state.played], upNext: state.upNext, panel: panel.open, lyrics: lyrics.open, scroll: scroller.scrollTop })));
+}
+window.addEventListener("pagehide", () => { if (!about.reloading) leaveReloadNote(false); });
+/** The note of the page before this one, once. Null unless this is a reload of the same tab moments later, or the way back from "Refresh". */
+function takeReloadNote() {
+  const raw = memo("sessionStorage", Up.RESUME_KEY); if (!raw) return null;
+  memoSet("sessionStorage", Up.RESUME_KEY, null);
+  let navigation = ""; try { navigation = performance.getEntriesByType("navigation")[0]?.type || ""; } catch (e) { /* not told: a plain note is not used */ }
+  const note = Up.readSnapshot(raw, { now: Date.now(), navigation });
+  return note && note.id ? note : null;
+}
+/** After a reload: the same song at the same place, in the same order, and playing if it played. The sound comes through the volume guard like any other. */
+async function goOnAfterReload(note) {
+  const order = note.order.filter((id) => state.byId.has(id));
+  state.order = order.includes(note.id) ? order : state.shown.map((s) => s.id);
+  if (!state.order.includes(note.id)) state.order.unshift(note.id);
+  await playSong(note.id, note.position, false);                 // loaded and placed, not counted as played once more
+  if (state.current !== note.id) return;
+  state.played = new Set([...note.played.filter((id) => state.byId.has(id)), note.id]);
+  if (note.panel !== panel.open) { panelInstant = true; setPanel(note.panel, null, false); panelInstant = false; }
+  if (!note.playing) return;
+  try { await player.play(); }
+  catch (e) { if (state.current === note.id && player.paused) $("goOnBar").classList.remove("hide"); }      // this browser wants a tap first
+}
+player.addEventListener("play", () => $("goOnBar").classList.add("hide"));
+$("goOnPlay").onclick = () => { $("goOnBar").classList.add("hide"); if (state.current && player.paused) togglePlay(); };
+$("goOnNo").onclick = () => $("goOnBar").classList.add("hide");
+/** "Refresh": note where things are, fetch every file of the new version, then reload. Nothing is reloaded when a file does not arrive. */
+async function loadUpdate() {
+  if (about.reloading) return;
+  const want = readyVersion(), files = about.latest?.files || [];
+  about.reloading = true; showUpdate(); renderAbout();
+  const stay = (why) => { about.reloading = false; showUpdate(); renderAbout(); toast(why); };
+  try {
+    if (state.current) await settings.set(KEY.last, { id: state.current, position: player.currentTime || 0 });
+    await saveViewNow();
+    if (location.protocol !== "file:") {
+      // Fresh copies of every file, past the browser's own cache, so the reload cannot mix old files with new ones.
+      const fresh = (f) => fetch(f, { cache: "reload" }).then((r) => { if (!r.ok) throw new Error(f); return r; });
+      await Promise.race([Promise.all(["./", ...files.filter((f) => f !== "index.html")].map(fresh)), new Promise((_, no) => setTimeout(() => no(new Error("slow")), UPDATE_WAIT_MS))]);
+      const code = await (await fresh("version.js")).text(), has = /VERSION = "([^"]+)"/.exec(code);
+      if (want && (!has || Up.isNewer(want, has[1]))) { memoSet("sessionStorage", Up.TRIED_KEY, want); return stay(`Version ${want} has not fully arrived yet. TAPE tries again later.`); }
+      if (about.worker) await Promise.race([about.worker.update().catch(() => {}), new Promise((ok) => setTimeout(ok, 4000))]);
+    }
+  } catch (e) { return stay("The new version could not be loaded. Check the connection and try again."); }
+  memoSet("sessionStorage", Up.TRIED_KEY, want);
+  about.started = true; leaveReloadNote(true);                   // last: the song moved on while the files came
+  location.reload();
+}
+const UPDATE_WAIT_MS = 45000;
+/** A device without a noted version that has run TAPE for longer than this was used before versions were noted: it is told what the running one brought. */
+const USED_BEFORE_MS = 60 * 60 * 1000;
+$("updateGo").onclick = loadUpdate; $("abRefresh").onclick = loadUpdate;
+$("updateLater").onclick = () => { memoSet("sessionStorage", Up.LATER_KEY, readyVersion()); showUpdate(); toast("Later is fine. About TAPE keeps the Refresh button."); };
+$("updateNews").onclick = () => openAbout("history");
+function newsSeen() { memoSet("localStorage", Up.SEEN_KEY, VERSION); $("newsBar").classList.add("hide"); }
+$("newsGo").onclick = () => openAbout("history"); $("newsNo").onclick = newsSeen;
+const sourceWords = () => (source === desktop ? "The music folder on this PC" + (desktop.folder ? ` (${desktop.folder})` : "")
+  : source === drive ? "Your Google Drive music folder" + (cloud.folderName ? ` (${cloud.folderName})` : "") : "Songs kept in this browser");
+function aboutFacts() {
+  const facts = [["Version", `${VERSION}, released ${Up.prettyDate(RELEASED)}`], ["Songs come from", sourceWords()], ["Songs", String(state.all.length)],
+                 ["Address", location.origin + location.pathname], ["This device", deviceName || "No name yet"]];
+  if (people.me?.name) facts.push(["Listening", people.me.name]);
+  if (source === desktop && desktop.version) {
+    const pc = Up.compareVersions(desktop.version, VERSION);
+    facts.push(["Program on the PC", desktop.version + (pc < 0 ? ". It is older than this page: restart TAPE on the PC." : pc > 0 ? ". It is newer than this page: refresh." : "")]);
+  }
+  facts.push(["Without internet", navigator.serviceWorker?.controller ? "The player itself opens without internet on this device" : "The player is not saved on this device"]);
+  return facts;
+}
+function renderAbout() {
+  const ready = readyVersion(), when = about.latest?.releases.find((r) => r.version === ready)?.date;
+  $("abVersion").textContent = `Version ${VERSION} · ${Up.prettyDate(RELEASED)}`;
+  $("abState").textContent = about.reloading ? "Loading the new version…" : about.checking ? "Looking for a new version…"
+    : ready ? `Version ${ready}${when ? " of " + Up.prettyDate(when) : ""} is ready. Refresh to load it; your song goes on where it is.`
+    : about.failed ? "Could not look for a new version. There may be no connection."
+    : about.checked ? "This is the newest version." : "Not looked for a new version yet.";
+  $("abUpdate").classList.toggle("ready", !!ready);
+  $("abRefresh").classList.toggle("hide", !ready); $("abRefresh").disabled = $("updateGo").disabled = about.reloading; $("abCheck").disabled = about.checking || about.reloading;
+  const news = about.notes && about.seenBefore ? Up.releasesBetween(about.notes.releases, about.seenBefore, VERSION) : [];
+  $("abNews").classList.toggle("hide", !news.length);
+  $("abNewsGo").textContent = news.length === 1 ? "See what is new since your last visit" : `See what is new since your last visit (${news.length} updates)`;
+  $("abFacts").replaceChildren(...aboutFacts().flatMap(([k, v]) => { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; return [dt, dd]; }));
+}
+function renderHistory() {
+  const all = about.notes?.releases || [], ready = readyVersion();
+  $("abHistState").textContent = all.length ? "" : about.failed ? "The release history could not be loaded. It needs a connection once." : "Loading…";
+  $("abList").replaceChildren(...all.slice(0, about.shown).map((r) => {
+    const box = document.createElement("section"), h = document.createElement("h3"), tag = Up.releaseTag(r.version, { running: VERSION, seenBefore: about.seenBefore, ready });
+    box.className = "abRel" + (r.version === VERSION ? " abNow" : ""); h.textContent = "Version " + r.version;
+    if (r.date) { const d = document.createElement("span"); d.className = "dim"; d.textContent = Up.prettyDate(r.date); h.append(d); }
+    if (tag) { const t = document.createElement("span"); t.className = "tag"; t.textContent = tag; h.append(t); }
+    box.append(h);
+    if (r.lead) { const p = document.createElement("p"); p.textContent = r.lead; box.append(p); }
+    if (r.notes.length) { const ul = document.createElement("ul"); ul.append(...r.notes.map((n) => { const li = document.createElement("li"); li.textContent = n; return li; })); box.append(ul); }
+    return box;
+  }));
+  $("abMore").classList.toggle("hide", all.length <= about.shown);
+}
+function aboutTab(tab) {
+  about.tab = tab === "history" ? "history" : "about";
+  $("abTabAbout").setAttribute("aria-selected", String(about.tab === "about")); $("abTabHistory").setAttribute("aria-selected", String(about.tab === "history"));
+  $("abAbout").classList.toggle("hide", about.tab !== "about"); $("abHistory").classList.toggle("hide", about.tab !== "history");
+  if (about.tab === "history") { renderHistory(); if (!$("newsBar").classList.contains("hide")) newsSeen(); }
+  $("aboutDialog").scrollTop = 0;
+}
+function openAbout(tab = "about") {
+  for (const d of document.querySelectorAll("dialog[open]")) if (d !== $("aboutDialog")) d.closeNow();
+  about.shown = Up.HISTORY_FIRST; renderAbout(); aboutTab(tab);
+  $("aboutDialog").showModal();
+  if (!about.notes) loadNotes(false).then((n) => { about.notes = n; renderAbout(); renderHistory(); }, () => { about.failed = true; renderHistory(); });
+  checkUpdate();
+}
+$("aboutBtn").onclick = () => openAbout(); $("setAbout").onclick = () => openAbout();
+$("abTabAbout").onclick = () => aboutTab("about"); $("abTabHistory").onclick = () => aboutTab("history");
+$("abNewsGo").onclick = () => aboutTab("history");
+$("abCheck").onclick = () => checkUpdate(true);
+$("abMore").onclick = () => { about.shown = Infinity; renderHistory(); };
+$("abClose").onclick = () => $("aboutDialog").close();
+$("abCopy").onclick = () => {
+  const text = ["TAPE", ...aboutFacts().map(([k, v]) => `${k}: ${v}`), "Browser: " + navigator.userAgent].join("\n");
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => toast("Copied"), () => toast("Could not copy here"));
+};
+$("setAboutVer").textContent = "version " + VERSION;
+/** At the end of the start: say what is new since this device ran TAPE last, and begin to look for newer versions. */
+async function aboutStart(usedBefore) {
+  about.started = true;
+  const tried = memo("sessionStorage", Up.TRIED_KEY);
+  if (tried && Up.updateArrived(VERSION, tried)) memoSet("sessionStorage", Up.TRIED_KEY, null);
+  else if (tried) toast(`Version ${tried} has not arrived on this device yet. TAPE tries again later.`);
+  const seen = memo("localStorage", Up.SEEN_KEY);
+  try { about.latest = about.notes = await loadNotes(false); about.checked = Date.now(); } catch (e) { about.failed = true; }
+  if (about.notes) {
+    const { from, news } = Up.sinceLastRun(seen, VERSION, about.notes.releases, usedBefore || Date.now() - (tel.since || Date.now()) > USED_BEFORE_MS);
+    about.seenBefore = from;
+    if (news.length) {
+      $("newsText").textContent = news.length === 1 ? `TAPE is now version ${VERSION}.` : `TAPE is now version ${VERSION}: ${news.length} updates since your last visit.`;
+      $("newsBar").classList.remove("hide");
+    } else memoSet("localStorage", Up.SEEN_KEY, VERSION);
+  }
+  showUpdate();
+  setInterval(() => {
+    if (document.hidden) return;
+    memoSet("sessionStorage", Up.TRIED_KEY, null);                // a version that had not arrived is offered again
+    if (about.worker) about.worker.update().catch(() => { /* next time */ });
+    checkUpdate();
+  }, Up.CHECK_EVERY_MS);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+}
+
 async function start() {
   $("settings").innerHTML = svg("gear"); $("fGo").insertAdjacentHTML("afterbegin", svg("search")); $("tools").innerHTML = svg("tools"); $("lyricsBtn").innerHTML = svg("lyrics"); $("queueBtn").insertAdjacentHTML("afterbegin", svg("queue"));
   Object.assign(cloud, await settings.get("cloud", {}));
@@ -4784,7 +4971,7 @@ async function start() {
   if (cloud.clientId && !cloud.folderId && tokenValid(driveToken)) await findMusicFolder();
   const info = await findDesktop();
   if (info) {
-    source = desktop; desktop.folder = info.folder || "";
+    source = desktop; desktop.folder = info.folder || ""; desktop.version = String(info.version || "");
     document.body.classList.add("desktop");
     $("addWords").textContent = "Library"; $("add").classList.add("noPlus"); $("add").setAttribute("aria-label", "Library"); $("addEmpty").textContent = "Look for new songs";
     $("deskInfo").classList.remove("hide"); $("localAdd").classList.add("hide"); $("deskFolder").textContent = desktop.folder;
@@ -4860,14 +5047,18 @@ async function start() {
       catch (e) { /* next time */ }
     }
   }
-  const last = await settings.get(KEY.last, null);
-  if (last && state.byId.has(last.id) && !state.current) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }   // not over a song started while the page was still opening
+  const last = await settings.get(KEY.last, null), note = takeReloadNote();
+  if (note && state.byId.has(note.id) && !state.current) await goOnAfterReload(note);      // the page was reloaded: the song goes on where it was
+  else if (last && state.byId.has(last.id) && !state.current) { state.order = state.shown.map((s) => s.id); playSong(last.id, last.position || 0, false); }   // not over a song started while the page was still opening
   hand.dismissed = await settings.get("nowDismissed", 0) || 0; lookForOthers();       // is another screen playing? offer to carry on here
-  state.upNext = (viewMemory.upNext || []).filter((id) => state.byId.has(id)); updateQueueBadge();
-  if (viewMemory.lyrics && state.current) setLyricsOpen(true);
+  state.upNext = ((note || viewMemory).upNext || []).filter((id) => state.byId.has(id)); updateQueueBadge();
+  if ((note ? note.lyrics : viewMemory.lyrics) && state.current) setLyricsOpen(true);
+  if (note && note.scroll) requestAnimationFrame(() => { scroller.scrollTop = note.scroll; });
   pollRequests();
   if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
-    navigator.serviceWorker.register("sw.js").catch(() => { /* offline use is optional */ });
+    navigator.serviceWorker.register("sw.js").then((reg) => { about.worker = reg; }, () => { /* offline use is optional */ });
+    navigator.serviceWorker.addEventListener("controllerchange", () => checkUpdate());      // a new saved copy took over: is it a new version?
   }
+  aboutStart(!!last);
 }
 if (!forwarding) start().catch((e) => { $("count").textContent = "Could not open the library: " + (e && e.message || e); });

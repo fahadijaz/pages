@@ -231,3 +231,42 @@
   [data-ui="v2"][data-controls="full"] body.np #npTimeS { display: block; font-size: 15px; }
   [data-ui="v2"][data-controls="full"] body.np footer.more #npCover { width: min(100%, 25vh); }
 }
+
+/* ---------- the name at the top opens About; notes about versions ---------- */
+[data-ui="v2"] #v2Title { line-height: 1; }
+[data-ui="v2"] #v2Title .brand { display: flex; align-items: center; gap: 8px; min-height: 0; height: var(--v2-round); margin: 0 0 0 -4px; padding: 0 8px 0 4px; border: 0; border-radius: 14px;
+  background: transparent; color: inherit; font: inherit; line-height: 1; letter-spacing: .02em; cursor: pointer; position: relative; }
+/* On a phone the name must not be wider than the word it replaced, or the round buttons drop to a second row. */
+@media (max-width: 520px) { [data-ui="v2"] #v2Title { font-size: calc(var(--fs-l) * 1.45); } [data-ui="v2"] #v2Title .brand { gap: 6px; padding: 0 4px 0 2px; margin-left: -2px; letter-spacing: 0; } }
+[data-ui="v2"] #v2Title .brand:hover, [data-ui="v2"] #v2Title .brand:focus-visible { background: var(--raise); }
+[data-ui="v2"] #v2Title .brand img { width: 1.05em; height: 1.05em; border-radius: 24%; flex: none; }
+#aboutDot { position: absolute; top: 5px; right: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+#aboutDot.hide { display: none; }
+/* The notes come after the player in the page so that they can tell whether it floats; on the screen they stay above it. */
+#player { order: 1; }
+#noteBars { flex: none; }
+.noteGap { display: none; }
+[data-ui="v2"] body:not(.np) #player:not(.idle) ~ #noteBars .noteBar:not(.hide) ~ .noteGap { display: block; height: calc(var(--v2-mini) + 22px + env(safe-area-inset-bottom)); }
+[data-ui="v2"][data-controls="full"] body:not(.np) #player:not(.idle) ~ #noteBars .noteBar:not(.hide) ~ .noteGap { height: calc(var(--v2-mini) + 46px + env(safe-area-inset-bottom)); }
+.noteBar { flex: none; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0 8px 6px; padding: 8px 8px 8px var(--pad); background: var(--card);
+  border: 1px solid var(--accent); border-radius: var(--r); font-size: var(--fs-s); }
+.noteBar.hide { display: none; }
+.noteBar > span { flex: 1 1 9em; min-width: 0; }
+.noteBar button { flex: none; min-height: var(--ctl-s); }
+.aboutRow button { display: inline-flex; align-items: center; gap: 8px; }
+.aboutRow img { border-radius: 24%; }
+.abHead { display: flex; align-items: center; gap: 16px; margin: 4px 0 14px; }
+.abHead img { border-radius: 22%; flex: none; }
+.abHead h2 { margin: 0; letter-spacing: .04em; } .abHead p { margin: 2px 0 0; }
+.abUpdate { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-radius: var(--r); background: var(--raise); }
+.abUpdate > span:first-child { flex: 1 1 12em; min-width: 0; } .abBtns { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.abUpdate.ready { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.abFacts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 14px 0; font-size: var(--fs-s); }
+.abFacts dt { color: var(--dim); } .abFacts dd { margin: 0; overflow-wrap: anywhere; }
+.abList { display: grid; gap: 10px; }
+.abRel { padding: 10px 12px; border-radius: var(--r); background: var(--raise); }
+.abRel.abNow { box-shadow: inset 0 0 0 1px var(--accent); }
+.abRel h3 { margin: 0 0 4px; font-size: var(--fs); } .abRel h3 .dim { font-weight: 400; margin-left: 6px; }
+.abRel p { margin: 4px 0; font-size: var(--fs-s); line-height: 1.4; } .abRel ul { margin: 4px 0 0; padding-left: 1.2em; } .abRel li { margin: 3px 0; font-size: var(--fs-s); line-height: 1.4; }
+#aboutDialog .hide { display: none; }
+@media (max-width: 520px) { .noteBar > span { flex-basis: 100%; } .noteBar .icon { margin-left: auto; } .noteBar { padding: 10px 8px 8px 14px; } }

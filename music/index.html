@@ -22,7 +22,7 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
 <a class="skip" href="#scroller">Skip to the songs</a>
 <header>
   <div class="bar v2Top">
-    <h1 id="v2Title">Library</h1>
+    <h1 id="v2Title"><button id="aboutBtn" type="button" class="brand" aria-haspopup="dialog" aria-label="TAPE: about, version and release history" title="About TAPE"><img src="icon.svg" alt="" width="32" height="32"><span>TAPE</span><i id="aboutDot" class="hide" aria-hidden="true"></i></button></h1>
     <div class="v2Actions">
       <button id="v2SearchBtn" class="icon" aria-label="Search" aria-expanded="false" title="Search"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
       <button id="voiceBtn" class="icon hide" aria-label="Say what to play" aria-pressed="false" title="Say what to play: “play …”, “next”, “pause”"></button>
@@ -143,6 +143,12 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
       <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume"></span>
   </div>
 </footer>
+<div id="noteBars">
+<div id="updateBar" class="noteBar hide" role="status"><span><b id="updateName"></b> is ready.</span><button id="updateNews">What's new</button><button id="updateGo" class="primary">Refresh</button><button id="updateLater" class="icon" aria-label="Later" title="Later">✕</button></div>
+<div id="newsBar" class="noteBar hide" role="status"><span id="newsText"></span><button id="newsGo" class="primary">What's new</button><button id="newsNo" class="icon" aria-label="Close" title="Close">✕</button></div>
+<div id="goOnBar" class="noteBar hide" role="status"><span>This browser wants a tap before it plays again.</span><button id="goOnPlay" class="primary">Go on playing</button><button id="goOnNo" class="icon" aria-label="Stay paused" title="Stay paused">✕</button></div>
+<i class="noteGap" aria-hidden="true"></i>
+</div>
 
 
 
@@ -307,6 +313,7 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
 
 <dialog id="setDialog" class="wide">
   <div class="seg" role="tablist" aria-label="Settings"><button id="setTabMain" role="tab" aria-selected="true">Settings</button><button id="setTabSetup" role="tab" aria-selected="false">Set up</button></div>
+  <div class="bar aboutRow"><button id="setAbout" type="button"><img src="icon.svg" alt="" width="22" height="22"> About TAPE <span id="setAboutVer" class="dim"></span></button></div>
   <fieldset class="look"><legend>Look on this device</legend>
     <div class="group"><b>Colours</b>
       <label><input type="radio" name="theme" value="auto"> Auto</label>
@@ -759,6 +766,26 @@ try { if (!localStorage.getItem("npSide")) localStorage.setItem("npSide", "right
   </div>
   <p class="dim">Deleting a playlist keeps its songs in the library.</p>
   <div class="actions"><button id="pdClose">Close</button></div>
+</dialog>
+
+<dialog id="aboutDialog" aria-labelledby="abName">
+  <div class="abHead"><img src="icon.svg" alt="" width="64" height="64">
+    <div><h2 id="abName">TAPE</h2><p class="dim">Tagged And Played Everywhere</p><p id="abVersion"></p></div></div>
+  <div class="seg" role="tablist" aria-label="About TAPE"><button id="abTabAbout" role="tab" aria-selected="true" aria-controls="abAbout">About</button><button id="abTabHistory" role="tab" aria-selected="false" aria-controls="abHistory">Release history</button></div>
+  <div id="abAbout" role="tabpanel" aria-labelledby="abTabAbout">
+    <div id="abUpdate" class="abUpdate"><span id="abState" role="status"></span>
+      <span class="abBtns"><button id="abRefresh" class="primary hide">Refresh</button><button id="abCheck">Check for a new version</button></span></div>
+    <p id="abNews" class="hide"><button id="abNewsGo" class="link"></button></p>
+    <dl id="abFacts" class="abFacts"></dl>
+    <p class="dim">A personal music collector and player for one family. The songs stay in your own folder: on the PC, in your Google Drive, or in this browser. A refresh keeps the song, its position, the view and all settings.</p>
+    <div class="bar"><button id="abCopy">Copy these details</button></div>
+  </div>
+  <div id="abHistory" role="tabpanel" aria-labelledby="abTabHistory" class="hide">
+    <p id="abHistState" class="status" role="status"></p>
+    <div id="abList" class="abList"></div>
+    <div class="bar"><button id="abMore" class="hide">Show earlier versions</button></div>
+  </div>
+  <div class="actions"><button id="abClose">Close</button></div>
 </dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>
